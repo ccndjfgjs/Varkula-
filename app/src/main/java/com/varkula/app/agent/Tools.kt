@@ -1,0 +1,224 @@
+package com.varkula.app.agent
+
+import com.varkula.app.data.Store
+import com.varkula.app.model.MemoryBase
+import com.varkula.app.model.MemoryFact
+import com.varkula.app.model.Project
+import com.varkula.app.model.Skill
+import com.varkula.app.model.newId
+import com.varkula.app.net.ToolSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+
+/**
+ * READ — безопасное чтение, WRITE — изменение данных, DANGEROUS — удаление и внешние действия.
+ * Уровень определяет, нужно ли подтверждение пользователя в текущем режиме автономии.
+ */
+enum class Risk { READ, WRITE, DANGEROUS }
+
+class ToolContext(
+    val store: Store,
+    val http: OkHttpClient,
+    /** Приватная рабочая папка проекта (или общая папка для чатов без проекта). */
+    val workspace: File,
+    val project: Project?,
+    val openUrl: (String) -> Unit,
+)
+
+class Tool(
+    val spec: ToolSpec,
+    val risk: Risk,
+    val exec: suspend (JsonObject, ToolContext) -> String,
+)
+
+private fun tool(
+    name: String,
+    description: String,
+    risk: Risk,
+    params: JsonObject,
+    exec: suspend (JsonObject, ToolContext) -> String,
+) = Tool(ToolSpec(name, description, params), risk, exec)
+
+private fun schema(vararg fields: Triple<String, String, String>, required: List<String>): JsonObject =
+    buildJsonObject {
+        put("type", "object")
+        putJsonObject("properties") {
+            for ((name, type, desc) in fields) {
+                putJsonObject(name) {
+                    put("type", type)
+                    put("description", desc)
+                }
+            }
+        }
+        putJsonArray("required") {
+            required.forEach { add(JsonPrimitive(it)) }
+        }
+    }
+
+private fun JsonObject.str(key: String): String =
+    this[key]?.jsonPrimitive?.contentOrNull ?: throw IllegalArgumentException("Не указан параметр «$key»")
+
+private fun JsonObject.strOrNull(key: String): String? = this[key]?.jsonPrimitive?.contentOrNull
+
+/** Защита от выхода за пределы рабочей папки (../ и симлинки). */
+fun safeFile(root: File, rel: String): File {
+    val r = root.canonicalFile
+    val f = File(r, rel.trimStart('/')).canonicalFile
+    require(f == r || f.path.startsWith(r.path + File.separator)) { "Путь выходит за пределы рабочей папки" }
+    return f
+}
+
+private fun stripHtml(s: String): String =
+    s.replace(Regex("<script[\\s\\S]*?</script>|<style[\\s\\S]*?</style>|<[^>]+>"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
+fun buildTools(): List<Tool> = listOf(
+    // ----- Файлы -----
+    tool(
+        "list_files", "Показать файлы в рабочей папке проекта.", Risk.READ,
+        schema(Triple("path", "string", "Папка относительно рабочей папки; пусто — корень"), required = emptyList()),
+    ) { a, c ->
+        val root = c.workspace.canonicalFile
+        val dir = safeFile(c.workspace, a.strOrNull("path").orEmpty())
+        val files = dir.walkTopDown().maxDepth(4).filter { it.isFile }.map { it.relativeTo(root).path }.toList()
+        if (files.isEmpty()) "Файлов нет" else files.joinToString("\n")
+    },
+
+    tool(
+        "read_file", "Прочитать текстовый файл из рабочей папки.", Risk.READ,
+        schema(Triple("path", "string", "Путь к файлу"), required = listOf("path")),
+    ) { a, c ->
+        val f = safeFile(c.workspace, a.str("path"))
+        require(f.isFile) { "Файл не найден" }
+        f.readText().take(50_000)
+    },
+
+    tool(
+        "write_file", "Создать или перезаписать текстовый файл в рабочей папке.", Risk.WRITE,
+        schema(
+            Triple("path", "string", "Путь к файлу"),
+            Triple("content", "string", "Полное содержимое файла"),
+            required = listOf("path", "content"),
+        ),
+    ) { a, c ->
+        val f = safeFile(c.workspace, a.str("path"))
+        f.parentFile?.mkdirs()
+        val content = a.str("content")
+        f.writeText(content)
+        "Записано: ${f.relativeTo(c.workspace.canonicalFile).path} (${content.length} симв.)"
+    },
+
+    tool(
+        "delete_file", "Удалить файл из рабочей папки.", Risk.DANGEROUS,
+        schema(Triple("path", "string", "Путь к файлу"), required = listOf("path")),
+    ) { a, c ->
+        val f = safeFile(c.workspace, a.str("path"))
+        if (f.isFile && f.delete()) "Удалено" else "Файл не найден"
+    },
+
+    // ----- Память -----
+    tool(
+        "memory_search", "Найти факты в базах памяти проекта.", Risk.READ,
+        schema(Triple("query", "string", "Текст для поиска"), required = listOf("query")),
+    ) { a, c ->
+        val q = a.str("query").lowercase()
+        val bases = c.store.state.value.memoryBases.filter { c.project == null || it.id in c.project.memoryBaseIds }
+        val hits = bases.flatMap { b -> b.facts.filter { q in it.text.lowercase() }.map { "[${b.name}] ${it.text}" } }
+        if (hits.isEmpty()) "Ничего не найдено" else hits.take(50).joinToString("\n")
+    },
+
+    tool(
+        "memory_add",
+        "Записать устойчивый факт (о пользователе, проекте или предпочтениях) в базу памяти. Если базы нет, она создаётся и подключается к проекту.",
+        Risk.WRITE,
+        schema(
+            Triple("base", "string", "Название базы памяти, например «Личное» или «Проект X»"),
+            Triple("fact", "string", "Факт одной короткой фразой"),
+            required = listOf("base", "fact"),
+        ),
+    ) { a, c ->
+        val baseName = a.str("base").trim()
+        val fact = MemoryFact(text = a.str("fact").trim(), fromAgent = true)
+        val existing = c.store.state.value.memoryBases.firstOrNull { it.name == baseName }
+        val baseId = existing?.id ?: newId()
+        val projectId = c.project?.id
+        c.store.update { s ->
+            val bases = if (existing != null) {
+                s.memoryBases.map { if (it.id == baseId) it.copy(facts = it.facts + fact) else it }
+            } else {
+                s.memoryBases + MemoryBase(id = baseId, name = baseName, facts = listOf(fact))
+            }
+            val projects = if (projectId == null) s.projects else s.projects.map { p ->
+                if (p.id == projectId && baseId !in p.memoryBaseIds) p.copy(memoryBaseIds = p.memoryBaseIds + baseId) else p
+            }
+            s.copy(memoryBases = bases, projects = projects)
+        }
+        "Факт сохранён в базу «$baseName»"
+    },
+
+    // ----- Навыки -----
+    tool(
+        "skill_create",
+        "Создать навык — повторяемую процедуру, которую агент будет учитывать в будущих ответах.",
+        Risk.WRITE,
+        schema(
+            Triple("name", "string", "Короткое название навыка"),
+            Triple("description", "string", "Когда применять навык"),
+            Triple("instructions", "string", "Пошаговые инструкции"),
+            required = listOf("name", "description", "instructions"),
+        ),
+    ) { a, c ->
+        val skill = Skill(
+            name = a.str("name"),
+            description = a.str("description"),
+            instructions = a.str("instructions"),
+            createdByAgent = true,
+        )
+        val projectId = c.project?.id
+        c.store.update { s ->
+            s.copy(
+                skills = s.skills + skill,
+                projects = if (projectId == null) s.projects else s.projects.map { p ->
+                    if (p.id == projectId) p.copy(skillIds = p.skillIds + skill.id) else p
+                },
+            )
+        }
+        "Навык «${skill.name}» создан"
+    },
+
+    // ----- Браузер -----
+    tool(
+        "web_fetch", "Загрузить веб-страницу и вернуть её текст.", Risk.READ,
+        schema(Triple("url", "string", "Адрес http или https"), required = listOf("url")),
+    ) { a, c ->
+        val url = a.str("url")
+        require(url.startsWith("http://") || url.startsWith("https://")) { "Нужен адрес http(s)" }
+        withContext(Dispatchers.IO) {
+            c.http.newCall(Request.Builder().url(url).header("User-Agent", "Varkula/0.1").build()).execute().use { r ->
+                stripHtml(r.body?.string().orEmpty()).take(20_000)
+            }
+        }
+    },
+
+    tool(
+        "open_url", "Открыть ссылку в браузере устройства.", Risk.WRITE,
+        schema(Triple("url", "string", "Адрес http или https"), required = listOf("url")),
+    ) { a, c ->
+        val url = a.str("url")
+        require(url.startsWith("http://") || url.startsWith("https://")) { "Нужен адрес http(s)" }
+        c.openUrl(url)
+        "Открыто в браузере"
+    },
+)

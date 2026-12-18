@@ -1,0 +1,226 @@
+package com.varkula.app.ui
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.varkula.app.agent.ApprovalRequest
+import com.varkula.app.agent.AgentRunner
+import com.varkula.app.agent.buildTools
+import com.varkula.app.data.Store
+import com.varkula.app.model.AppState
+import com.varkula.app.model.Attachment
+import com.varkula.app.model.Chat
+import com.varkula.app.model.MemoryBase
+import com.varkula.app.model.MemoryFact
+import com.varkula.app.model.Project
+import com.varkula.app.model.ProviderConfig
+import com.varkula.app.model.Role
+import com.varkula.app.model.Settings
+import com.varkula.app.model.Skill
+import com.varkula.app.model.newId
+import com.varkula.app.net.LlmClient
+import com.varkula.app.util.encodeImage
+import com.varkula.app.voice.VoiceController
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import java.io.File
+
+private val TEXT_MIMES = setOf("application/json", "application/xml", "application/javascript", "application/x-yaml")
+
+/** Связывает UI, хранилище, агента и голос. */
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val store = Store(File(app.filesDir, "state.json"))
+    val state: StateFlow<AppState> = store.state
+    val workspaceRoot = File(app.filesDir, "workspaces")
+
+    private val runner = AgentRunner(
+        store = store,
+        llm = LlmClient { att -> encodeImage(File(att.path)) },
+        tools = buildTools(),
+        http = OkHttpClient(),
+        workspaceRoot = workspaceRoot,
+        openUrl = { url ->
+            app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        },
+    )
+
+    val busy: StateFlow<Boolean> = runner.busy
+    val pending: StateFlow<ApprovalRequest?> = runner.pending
+    val currentChatId = MutableStateFlow<String?>(null)
+    val voiceMode = MutableStateFlow(false)
+    val notice = MutableStateFlow<String?>(null)
+
+    private val voice = VoiceController(
+        context = app,
+        onText = { text -> sendMessage(text, emptyList()) },
+        onFail = { msg ->
+            voiceMode.value = false
+            notice.value = msg
+        },
+        onSpeakDone = {
+            // После озвучивания ответа в голосовом режиме снова слушаем пользователя.
+            if (voiceMode.value) voice.listen()
+        },
+    )
+
+    // ----- Чаты -----
+
+    fun newChat(projectId: String? = null): String {
+        val chat = Chat(projectId = projectId)
+        store.update { it.copy(chats = listOf(chat) + it.chats) }
+        currentChatId.value = chat.id
+        return chat.id
+    }
+
+    fun openChat(id: String) {
+        currentChatId.value = id
+    }
+
+    fun sendMessage(text: String, uris: List<Uri>) {
+        if (text.isBlank() && uris.isEmpty()) return
+        if (runner.busy.value) {
+            notice.value = "Дождитесь ответа агента"
+            return
+        }
+        val chatId = currentChatId.value ?: newChat()
+        viewModelScope.launch {
+            val (attachments, extraText) = withContext(Dispatchers.IO) { importAttachments(uris) }
+            val full = listOf(text.trim(), extraText).filter { it.isNotBlank() }.joinToString("\n\n")
+            runner.send(chatId, full, attachments)
+
+            if (voiceMode.value) {
+                val reply = lastAssistantText(chatId)
+                if (state.value.settings.voiceReplies && reply.isNotBlank()) voice.speak(reply) else voice.listen()
+            }
+        }
+    }
+
+    private fun lastAssistantText(chatId: String): String =
+        state.value.chats.firstOrNull { it.id == chatId }
+            ?.messages?.lastOrNull { it.role == Role.ASSISTANT && !it.isError }
+            ?.text.orEmpty()
+
+    /** Изображения копируются в приватную папку; текстовые файлы вставляются в сообщение. */
+    private fun importAttachments(uris: List<Uri>): Pair<List<Attachment>, String> {
+        val app = getApplication<Application>()
+        val cr = app.contentResolver
+        val atts = mutableListOf<Attachment>()
+        val texts = mutableListOf<String>()
+        for (uri in uris) {
+            val mime = cr.getType(uri) ?: "application/octet-stream"
+            val name = uri.lastPathSegment ?: "file"
+            when {
+                mime.startsWith("image/") -> {
+                    val dest = File(app.filesDir, "attachments/${newId()}")
+                    dest.parentFile?.mkdirs()
+                    cr.openInputStream(uri)?.use { i -> dest.outputStream().use { o -> i.copyTo(o) } }
+                    atts += Attachment(dest.path, mime)
+                }
+                mime.startsWith("text/") || mime in TEXT_MIMES -> {
+                    val content = cr.openInputStream(uri)?.bufferedReader()?.use { it.readText().take(100_000) }.orEmpty()
+                    texts += "[Файл: $name]\n$content"
+                }
+                else -> texts += "[Файл $name ($mime) пока не поддерживается]"
+            }
+        }
+        return atts to texts.joinToString("\n\n")
+    }
+
+    fun approve(yes: Boolean) = runner.resolve(yes)
+
+    fun clearNotice() {
+        notice.value = null
+    }
+
+    // ----- Голос -----
+
+    /** Разовое голосовое сообщение (кнопка микрофона). Нужно разрешение RECORD_AUDIO. */
+    fun listenOnce() = voice.listen()
+
+    fun setVoiceMode(on: Boolean) {
+        voiceMode.value = on
+        if (on) voice.listen() else voice.stop()
+    }
+
+    // ----- Настройки -----
+
+    fun updateSettings(block: (Settings) -> Settings) = store.update { it.copy(settings = block(it.settings)) }
+
+    fun upsertProvider(p: ProviderConfig) = store.update { s ->
+        s.copy(
+            providers = s.providers.upsertBy(p) { it.id },
+            settings = if (s.settings.activeProviderId == null) s.settings.copy(activeProviderId = p.id) else s.settings,
+        )
+    }
+
+    fun deleteProvider(id: String) = store.update { s ->
+        s.copy(
+            providers = s.providers.filterNot { it.id == id },
+            settings = if (s.settings.activeProviderId == id) s.settings.copy(activeProviderId = null) else s.settings,
+        )
+    }
+
+    fun setActiveProvider(id: String) = store.update { it.copy(settings = it.settings.copy(activeProviderId = id)) }
+
+    // ----- Память -----
+
+    fun upsertMemoryBase(b: MemoryBase) = store.update { s -> s.copy(memoryBases = s.memoryBases.upsertBy(b) { it.id }) }
+
+    fun deleteMemoryBase(id: String) = store.update { s ->
+        s.copy(
+            memoryBases = s.memoryBases.filterNot { it.id == id },
+            projects = s.projects.map { p -> p.copy(memoryBaseIds = p.memoryBaseIds - id) },
+        )
+    }
+
+    fun addFact(baseId: String, text: String) = store.update { s ->
+        val fact = MemoryFact(text = text.trim(), fromAgent = false)
+        s.copy(memoryBases = s.memoryBases.map { if (it.id == baseId) it.copy(facts = it.facts + fact) else it })
+    }
+
+    fun deleteFact(baseId: String, factId: String) = store.update { s ->
+        s.copy(memoryBases = s.memoryBases.map {
+            if (it.id == baseId) it.copy(facts = it.facts.filterNot { f -> f.id == factId }) else it
+        })
+    }
+
+    // ----- Навыки и проекты -----
+
+    fun upsertSkill(sk: Skill) = store.update { s -> s.copy(skills = s.skills.upsertBy(sk) { it.id }) }
+
+    fun deleteSkill(id: String) = store.update { s ->
+        s.copy(
+            skills = s.skills.filterNot { it.id == id },
+            projects = s.projects.map { p -> p.copy(skillIds = p.skillIds - id) },
+        )
+    }
+
+    fun upsertProject(p: Project) = store.update { s -> s.copy(projects = s.projects.upsertBy(p) { it.id }) }
+
+    fun deleteProject(id: String) = store.update { s ->
+        s.copy(
+            projects = s.projects.filterNot { it.id == id },
+            chats = s.chats.map { c -> if (c.projectId == id) c.copy(projectId = null) else c },
+        )
+    }
+
+    // ----- Файлы агента -----
+
+    fun listWorkspaceFiles(): List<File> =
+        workspaceRoot.walkTopDown().filter { it.isFile }.sortedBy { it.path }.toList()
+
+    override fun onCleared() {
+        voice.release()
+        super.onCleared()
+    }
+}
+
+private fun <T> List<T>.upsertBy(item: T, key: (T) -> String): List<T> =
+    if (any { key(it) == key(item) }) map { if (key(it) == key(item)) item else it } else this + item

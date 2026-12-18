@@ -1,0 +1,143 @@
+package com.varkula.app.model
+
+import kotlinx.serialization.Serializable
+import java.util.UUID
+
+fun newId(): String = UUID.randomUUID().toString()
+
+/** Протокол API: большинство провайдеров говорят на OpenAI-совместимом API, Claude — на своём. */
+@Serializable
+enum class Protocol(val label: String) {
+    OPENAI_COMPATIBLE("OpenAI-совместимый"),
+    ANTHROPIC("Anthropic"),
+}
+
+/** Уровень рассуждения модели (reasoning effort / extended thinking budget). */
+@Serializable
+enum class ReasoningLevel(val label: String) {
+    OFF("Выкл"),
+    LOW("Низкий"),
+    MEDIUM("Средний"),
+    HIGH("Высокий"),
+}
+
+/** Режим автономии агента. */
+@Serializable
+enum class AutonomyMode(val label: String, val description: String) {
+    ASK_ALL("Спрашивать всегда", "агент спрашивает перед любым действием, которое меняет данные"),
+    ASK_RISKY("Спрашивать для опасных", "агент спрашивает только перед удалением и внешними действиями"),
+    AUTO("Авто", "агент выполняет все действия без подтверждения"),
+}
+
+@Serializable
+data class ProviderConfig(
+    val id: String = newId(),
+    val name: String,
+    val protocol: Protocol,
+    val baseUrl: String,
+    val apiKey: String = "",
+    val model: String,
+)
+
+/** Предустановленные провайдеры. Названия моделей можно поменять в настройках. */
+fun providerPresets(): List<ProviderConfig> = listOf(
+    ProviderConfig(name = "OpenAI", protocol = Protocol.OPENAI_COMPATIBLE,
+        baseUrl = "https://api.openai.com/v1", model = "gpt-4o"),
+    ProviderConfig(name = "Anthropic (Claude)", protocol = Protocol.ANTHROPIC,
+        baseUrl = "https://api.anthropic.com/v1", model = "claude-sonnet-4-5"),
+    ProviderConfig(name = "Google Gemini", protocol = Protocol.OPENAI_COMPATIBLE,
+        baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai", model = "gemini-2.5-flash"),
+    ProviderConfig(name = "OpenRouter", protocol = Protocol.OPENAI_COMPATIBLE,
+        baseUrl = "https://openrouter.ai/api/v1", model = "openai/gpt-4o-mini"),
+    ProviderConfig(name = "DeepSeek", protocol = Protocol.OPENAI_COMPATIBLE,
+        baseUrl = "https://api.deepseek.com/v1", model = "deepseek-chat"),
+)
+
+/** Факт в базе памяти. fromAgent = true, если факт записал агент, а не пользователь. */
+@Serializable
+data class MemoryFact(
+    val id: String = newId(),
+    val text: String,
+    val fromAgent: Boolean,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Serializable
+data class MemoryBase(
+    val id: String = newId(),
+    val name: String,
+    val facts: List<MemoryFact> = emptyList(),
+)
+
+/** Навык — сохранённая процедура, которую агент учитывает в ответах. */
+@Serializable
+data class Skill(
+    val id: String = newId(),
+    val name: String,
+    val description: String,
+    val instructions: String,
+    val createdByAgent: Boolean = false,
+    val enabled: Boolean = true,
+)
+
+@Serializable
+data class Project(
+    val id: String = newId(),
+    val name: String,
+    val instructions: String = "",
+    val memoryBaseIds: List<String> = emptyList(),
+    val skillIds: List<String> = emptyList(),
+)
+
+/** Вложение, скопированное в приватную папку приложения. */
+@Serializable
+data class Attachment(val path: String, val mime: String)
+
+@Serializable
+enum class Role { USER, ASSISTANT, TOOL }
+
+@Serializable
+data class ToolCall(val id: String, val name: String, val arguments: String)
+
+@Serializable
+data class ChatMessage(
+    val id: String = newId(),
+    val role: Role,
+    val text: String = "",
+    val attachments: List<Attachment> = emptyList(),
+    val toolCalls: List<ToolCall> = emptyList(),
+    val toolCallId: String? = null,
+    val toolName: String? = null,
+    val thinking: String? = null,
+    val thinkingSignature: String? = null,
+    val isError: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Serializable
+data class Chat(
+    val id: String = newId(),
+    val title: String = "Новый чат",
+    val projectId: String? = null,
+    val messages: List<ChatMessage> = emptyList(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+@Serializable
+data class Settings(
+    val activeProviderId: String? = null,
+    val reasoning: ReasoningLevel = ReasoningLevel.MEDIUM,
+    val autonomy: AutonomyMode = AutonomyMode.ASK_RISKY,
+    val voiceReplies: Boolean = false,
+)
+
+/** Всё состояние приложения; хранится в одном JSON-файле в приватной папке приложения. */
+@Serializable
+data class AppState(
+    val providers: List<ProviderConfig> = emptyList(),
+    val projects: List<Project> = emptyList(),
+    val chats: List<Chat> = emptyList(),
+    val memoryBases: List<MemoryBase> = emptyList(),
+    val skills: List<Skill> = emptyList(),
+    val settings: Settings = Settings(),
+)
