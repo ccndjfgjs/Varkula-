@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+  pull-requests: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -31,7 +35,7 @@ jobs:
           gradle-version: "8.9"
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --no-daemon
+        run: gradle :app:assembleDebug --no-daemon --stacktrace --console=plain 2>&1 | tee build.log
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -39,3 +43,33 @@ jobs:
           name: varkula-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: warn
+
+      - name: Post errors to the pull request
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PR=$(gh pr list --head "$GITHUB_REF_NAME" --json number -q '.[0].number')
+          if [ -z "$PR" ]; then exit 0; fi
+          {
+            echo "Сборка упала на коммите ${GITHUB_SHA:0:7}."
+            echo
+            echo "Ошибки компиляции:"
+            echo '```'
+            grep -E "^e: |What went wrong|Could not|Execution failed" build.log | head -80 || true
+            echo '```'
+            echo
+            echo "Хвост лога:"
+            echo '```'
+            tail -n 60 build.log || true
+            echo '```'
+          } > comment.md
+          gh pr comment "$PR" --body-file comment.md
