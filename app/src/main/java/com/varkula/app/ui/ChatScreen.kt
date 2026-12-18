@@ -1,0 +1,354 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.varkula.app.ui
+
+import android.Manifest
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import android.net.Uri
+import com.varkula.app.agent.ApprovalRequest
+import com.varkula.app.model.AppState
+import com.varkula.app.model.AutonomyMode
+import com.varkula.app.model.ChatMessage
+import com.varkula.app.model.ReasoningLevel
+import com.varkula.app.model.Role
+import com.varkula.app.util.has
+
+@Composable
+fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: () -> Unit) {
+    val ctx = LocalContext.current
+    val chat = state.chats.firstOrNull { it.id == chatId }
+    val busy by vm.busy.collectAsState()
+    val pending by vm.pending.collectAsState()
+    val voiceMode by vm.voiceMode.collectAsState()
+    val notice by vm.notice.collectAsState()
+
+    var input by rememberSaveable { mutableStateOf("") }
+    var uris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var attachMenu by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val listState = rememberLazyListState()
+
+    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { picked ->
+        uris = uris + picked
+    }
+    val pickDocs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked ->
+        uris = uris + picked
+    }
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) vm.listenOnce()
+    }
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) vm.setVoiceMode(true)
+    }
+
+    LaunchedEffect(notice) {
+        notice?.let {
+            snackbar.showSnackbar(it)
+            vm.clearNotice()
+        }
+    }
+
+    val count = chat?.messages?.size ?: 0
+    LaunchedEffect(count, pending) {
+        if (count > 0) listState.animateScrollToItem(count - 1)
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(chat?.title ?: "Varkula", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, contentDescription = "Меню") }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                if (uris.isNotEmpty()) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        uris.forEachIndexed { i, _ ->
+                            AssistChip(
+                                onClick = { uris = uris.filterIndexed { j, _ -> j != i } },
+                                label = { Text("Вложение ${i + 1} ✕") },
+                            )
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Box {
+                        IconButton(onClick = { attachMenu = true }) {
+                            Icon(Icons.Default.Add, contentDescription = "Вложить")
+                        }
+                        DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Фото и видео") },
+                                onClick = {
+                                    attachMenu = false
+                                    pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Файл") },
+                                onClick = {
+                                    attachMenu = false
+                                    pickDocs.launch(arrayOf("*/*"))
+                                },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("Сообщение") },
+                        maxLines = 6,
+                        shape = RoundedCornerShape(24.dp),
+                    )
+                    IconButton(onClick = {
+                        if (ctx.has(Manifest.permission.RECORD_AUDIO)) vm.listenOnce()
+                        else micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }) {
+                        Icon(Icons.Default.Mic, contentDescription = "Голосовой ввод")
+                    }
+                    IconButton(
+                        enabled = !busy && (input.isNotBlank() || uris.isNotEmpty()),
+                        onClick = {
+                            vm.sendMessage(input, uris)
+                            input = ""
+                            uris = emptyList()
+                        },
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Отправить")
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            Row(
+                Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ChoiceChip(
+                    label = "Рассуждение",
+                    value = state.settings.reasoning,
+                    options = ReasoningLevel.entries.map { it to it.label },
+                ) { lvl -> vm.updateSettings { it.copy(reasoning = lvl) } }
+
+                ChoiceChip(
+                    label = "Режим",
+                    value = state.settings.autonomy,
+                    options = AutonomyMode.entries.map { it to it.label },
+                ) { mode -> vm.updateSettings { it.copy(autonomy = mode) } }
+
+                FilterChip(
+                    selected = voiceMode,
+                    onClick = {
+                        when {
+                            voiceMode -> vm.setVoiceMode(false)
+                            ctx.has(Manifest.permission.RECORD_AUDIO) -> vm.setVoiceMode(true)
+                            else -> voiceLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    label = { Text("Голосовой режим") },
+                    leadingIcon = { Icon(Icons.Default.Mic, contentDescription = null) },
+                )
+            }
+
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+
+            if (chat == null || chat.messages.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("Чем могу помочь?", style = MaterialTheme.typography.headlineMedium)
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(chat.messages, key = { it.id }) { MessageItem(it) }
+                    pending?.let { req ->
+                        item { ApprovalCard(req) { yes -> vm.approve(yes) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> ChoiceChip(label: String, value: T, options: List<Pair<T, String>>, onSelect: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        AssistChip(
+            onClick = { open = true },
+            label = { Text("$label: ${options.first { it.first == value }.second}") },
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (v, text) ->
+                DropdownMenuItem(
+                    text = { Text(text) },
+                    leadingIcon = { if (v == value) Icon(Icons.Default.Check, contentDescription = null) },
+                    onClick = {
+                        onSelect(v)
+                        open = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageItem(m: ChatMessage) {
+    when (m.role) {
+        Role.USER -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    m.attachments.forEach { AttachmentThumb(it.path) }
+                    if (m.text.isNotBlank()) Text(m.text)
+                }
+            }
+        }
+
+        Role.ASSISTANT -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (m.isError) {
+                Text(m.text, color = MaterialTheme.colorScheme.error)
+            } else if (m.text.isNotBlank()) {
+                Text(m.text)
+            }
+            m.toolCalls.forEach {
+                Text(
+                    "⚙ ${it.name} ${it.arguments.take(200)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+
+        Role.TOOL -> Card(
+            colors = CardDefaults.cardColors(
+                containerColor = if (m.isError) MaterialTheme.colorScheme.errorContainer
+                else MaterialTheme.colorScheme.surfaceVariant,
+            ),
+        ) {
+            Column(Modifier.padding(10.dp)) {
+                Text(
+                    "Результат: ${m.toolName ?: "инструмент"}",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Text(
+                    m.text.take(800),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentThumb(path: String) {
+    val bmp = remember(path) {
+        BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 4 })?.asImageBitmap()
+    }
+    if (bmp != null) {
+        Image(
+            bitmap = bmp,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(160.dp).clip(RoundedCornerShape(12.dp)),
+        )
+    }
+}
+
+@Composable
+private fun ApprovalCard(req: ApprovalRequest, onDecide: (Boolean) -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Агент хочет выполнить действие", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "${req.toolName} ${req.arguments.take(400)}",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { onDecide(false) }) { Text("Отклонить") }
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = { onDecide(true) }) { Text("Разрешить") }
+            }
+        }
+    }
+}
