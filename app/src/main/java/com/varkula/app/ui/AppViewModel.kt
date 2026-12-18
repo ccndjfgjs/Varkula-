@@ -57,7 +57,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val voiceMode = MutableStateFlow(false)
     val notice = MutableStateFlow<String?>(null)
 
-    private val voice = VoiceController(
+    private val voice: VoiceController = VoiceController(
         context = app,
         onText = { text -> sendMessage(text, emptyList()) },
         onFail = { msg ->

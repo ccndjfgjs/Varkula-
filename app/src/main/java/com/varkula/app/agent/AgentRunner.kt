@@ -73,7 +73,7 @@ class AgentRunner(
                     ?: throw IllegalStateException("Не выбран провайдер API. Добавьте его в разделе «Провайдеры API».")
 
                 val reply = llm.complete(
-                    provider = provider,
+                    p = provider,
                     system = systemPrompt(s, project),
                     messages = chat.messages,
                     tools = tools.map { it.spec },
