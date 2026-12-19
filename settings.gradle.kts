@@ -11,6 +11,11 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Движок GeckoView (Firefox) публикуется только здесь.
+        maven {
+            url = uri("https://maven.mozilla.org/maven2/")
+            content { includeGroupByRegex("org\\.mozilla\\.geckoview.*") }
+        }
     }
 }
 

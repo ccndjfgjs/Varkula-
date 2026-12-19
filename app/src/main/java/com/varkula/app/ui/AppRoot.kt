@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
@@ -65,6 +66,7 @@ enum class Screen(val title: String) {
     SKILLS("Навыки"),
     PROVIDERS("Провайдеры API"),
     FILES("Файлы агента"),
+    BROWSER("Браузер"),
     PERMISSIONS("Разрешения"),
     SETTINGS("Настройки"),
 }
@@ -150,7 +152,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                         }
                         item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
                         item { DrawerGroupTitle("РАБОЧЕЕ ПРОСТРАНСТВО") }
-                        items(listOf(Screen.PROJECTS, Screen.MEMORY, Screen.SKILLS, Screen.FILES)) { s ->
+                        items(listOf(Screen.PROJECTS, Screen.MEMORY, Screen.SKILLS, Screen.FILES, Screen.BROWSER)) { s ->
                             DrawerSection(s, screen) { go(s) }
                         }
                         item { DrawerGroupTitle("ПОДКЛЮЧЕНИЯ") }
@@ -171,6 +173,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
             Screen.SKILLS -> SkillsScreen(vm, state, onMenu = ::openMenu)
             Screen.PROVIDERS -> ProvidersScreen(vm, state, onMenu = ::openMenu)
             Screen.FILES -> FilesScreen(vm, onMenu = ::openMenu)
+            Screen.BROWSER -> BrowserScreen(vm, onMenu = ::openMenu)
             Screen.PERMISSIONS -> PermissionsScreen(onMenu = ::openMenu)
             Screen.SETTINGS -> SettingsScreen(vm, state, onMenu = ::openMenu)
         }
@@ -194,6 +197,7 @@ private fun screenIcon(s: Screen): ImageVector = when (s) {
     Screen.SKILLS -> Icons.Default.Build
     Screen.PROVIDERS -> Icons.Default.Hub
     Screen.FILES -> Icons.Default.InsertDriveFile
+    Screen.BROWSER -> Icons.Default.Home
     Screen.PERMISSIONS -> Icons.Default.Lock
     Screen.SETTINGS -> Icons.Default.Settings
 }

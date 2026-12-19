@@ -74,7 +74,7 @@ fun ScopedNameDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text("Тип", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-                ScopeRow("Личная", "Доступна во всех чатах", selected == null) { selected = null }
+                ScopeRow("Личная", "Подключается к чатам вручную (меню «+» → Память для этого чата)", selected == null) { selected = null }
                 projects.forEach { p ->
                     ScopeRow("Проект: ${p.name}", "Подключается к проекту и его чатам", selected == p.id) {
                         selected = p.id
@@ -124,7 +124,8 @@ fun ChatMemoryDialog(
                     Text("Баз памяти пока нет. Создайте их в разделе «Память».")
                 }
                 state.memoryBases.forEach { b ->
-                    val auto = b.projectId == null || b.id in (project?.memoryBaseIds).orEmpty()
+                    // Базы проекта подключены всегда; остальные выбирает пользователь для этого чата.
+                    val auto = b.id in (project?.memoryBaseIds).orEmpty()
                     val checked = auto || b.id in chat.contextBaseIds
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -138,7 +139,7 @@ fun ChatMemoryDialog(
                         Column(Modifier.padding(start = 4.dp)) {
                             Text(b.name, style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                if (auto) "подключена автоматически" else "только для этого чата",
+                                if (auto) "входит в проект" else "только для этого чата",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }

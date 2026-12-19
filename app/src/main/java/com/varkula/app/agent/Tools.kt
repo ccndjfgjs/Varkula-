@@ -1,5 +1,6 @@
 package com.varkula.app.agent
 
+import com.varkula.app.browser.BrowserController
 import com.varkula.app.data.Store
 import com.varkula.app.model.MemoryBase
 import com.varkula.app.model.MemoryFact
@@ -34,6 +35,7 @@ class ToolContext(
     val workspace: File,
     val project: Project?,
     val openUrl: (String) -> Unit,
+    val browser: BrowserController,
 )
 
 class Tool(
@@ -220,5 +222,40 @@ fun buildTools(): List<Tool> = listOf(
         require(url.startsWith("http://") || url.startsWith("https://")) { "Нужен адрес http(s)" }
         c.openUrl(url)
         "Открыто в браузере"
+    },
+
+    // ----- Встроенный браузер (Firefox) -----
+    tool(
+        "browser_open", "Открыть адрес во встроенном браузере Firefox.", Risk.WRITE,
+        schema(Triple("url", "string", "Адрес http или https"), required = listOf("url")),
+    ) { a, c ->
+        val url = a.str("url")
+        require(url.startsWith("http://") || url.startsWith("https://")) { "Нужен адрес http(s)" }
+        c.browser.open(url)
+    },
+
+    tool(
+        "browser_read", "Прочитать текст открытой во встроенном браузере страницы.", Risk.READ,
+        schema(required = emptyList()),
+    ) { _, c ->
+        c.browser.read()
+    },
+
+    tool(
+        "browser_click", "Нажать элемент на открытой странице по CSS-селектору.", Risk.WRITE,
+        schema(Triple("selector", "string", "CSS-селектор элемента, например button.submit"), required = listOf("selector")),
+    ) { a, c ->
+        c.browser.click(a.str("selector"))
+    },
+
+    tool(
+        "browser_type", "Ввести текст в поле на открытой странице по CSS-селектору.", Risk.DANGEROUS,
+        schema(
+            Triple("selector", "string", "CSS-селектор поля ввода"),
+            Triple("text", "string", "Текст для ввода"),
+            required = listOf("selector", "text"),
+        ),
+    ) { a, c ->
+        c.browser.type(a.str("selector"), a.str("text"))
     },
 )

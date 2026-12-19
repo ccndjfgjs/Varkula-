@@ -1,5 +1,6 @@
 package com.varkula.app.agent
 
+import com.varkula.app.browser.BrowserController
 import com.varkula.app.data.Store
 import com.varkula.app.model.AppState
 import com.varkula.app.model.Attachment
@@ -44,6 +45,7 @@ class AgentRunner(
     private val http: OkHttpClient,
     private val workspaceRoot: File,
     private val openUrl: (String) -> Unit,
+    private val browser: BrowserController,
 ) {
     val pending = MutableStateFlow<ApprovalRequest?>(null)
     val busy = MutableStateFlow(false)
@@ -127,7 +129,7 @@ class AgentRunner(
             if (!approved) return result("Пользователь отклонил это действие.", error = true)
         }
 
-        val ctx = ToolContext(store, http, workspace(project), project, openUrl)
+        val ctx = ToolContext(store, http, workspace(project), project, openUrl, browser)
         return try {
             result(tool.exec(parseJsonObject(call.arguments), ctx))
         } catch (e: Exception) {
@@ -174,9 +176,9 @@ class AgentRunner(
             appendLine("Пользователь явно вызвал навыки для этого сообщения:")
             invoked.forEach { appendLine("- ${it.name}:\n  ${it.instructions}") }
         }
-        // Личные базы доступны всегда; базы проекта — внутри проекта; остальные — только если подключены к чату.
+        // Базы проекта подключаются внутри проекта; любые другие базы — только если выбраны для этого чата.
         val bases = s.memoryBases.filter {
-            it.projectId == null || it.id in (project?.memoryBaseIds).orEmpty() || it.id in chat.contextBaseIds
+            it.id in (project?.memoryBaseIds).orEmpty() || it.id in chat.contextBaseIds
         }
         if (bases.isNotEmpty()) {
             appendLine()

@@ -135,6 +135,12 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: () ->
         VoiceOverlay(vm, state, chat) { vm.setVoiceMode(false) }
     }
 
+    // Память чата нужна и без открытого чата: тогда создаём его сразу.
+    fun openChatMemory() {
+        if (chat == null) vm.newChat()
+        memoryDialog = true
+    }
+
     if (memoryDialog && chat != null) {
         ChatMemoryDialog(
             state = state,
@@ -174,7 +180,7 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: () ->
                         when (key) {
                             "clear" -> vm.clearContext()
                             "new" -> vm.newChatInCurrentProject()
-                            "memory" -> memoryDialog = true
+                            "memory" -> openChatMemory()
                         }
                     },
                     onSkill = { name -> input = input.substringBeforeLast("@") + "@$name " },
@@ -213,7 +219,7 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: () ->
                                 leadingIcon = { Icon(Icons.Default.Storage, contentDescription = null) },
                                 onClick = {
                                     attachMenu = false
-                                    memoryDialog = true
+                                    openChatMemory()
                                 },
                             )
                         }
