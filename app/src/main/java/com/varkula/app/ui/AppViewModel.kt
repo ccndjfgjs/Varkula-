@@ -83,6 +83,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         currentChatId.value = id
     }
 
+    fun deleteChat(id: String) {
+        store.update { s -> s.copy(chats = s.chats.filterNot { it.id == id }) }
+        if (currentChatId.value == id) currentChatId.value = null
+    }
+
     fun sendMessage(text: String, uris: List<Uri>) {
         if (text.isBlank() && uris.isEmpty()) return
         if (runner.busy.value) {

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.AssistChip
@@ -66,7 +67,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -272,6 +275,7 @@ private fun <T> ChoiceChip(label: String, value: T, options: List<Pair<T, String
 
 @Composable
 private fun MessageItem(m: ChatMessage) {
+    val clipboard = LocalClipboardManager.current
     when (m.role) {
         Role.USER -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -287,6 +291,11 @@ private fun MessageItem(m: ChatMessage) {
                 Text(m.text, color = MaterialTheme.colorScheme.error)
             } else if (m.text.isNotBlank()) {
                 Text(m.text)
+            }
+            if (m.text.isNotBlank() && !m.isError) {
+                IconButton(onClick = { clipboard.setText(AnnotatedString(m.text)) }) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = "Копировать ответ")
+                }
             }
             m.toolCalls.forEach {
                 Text(

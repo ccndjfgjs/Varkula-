@@ -3,29 +3,39 @@
 package com.varkula.app.ui
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.RadioButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Camera
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -37,17 +47,22 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Button
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.varkula.app.model.AppState
 import com.varkula.app.model.AutonomyMode
 import com.varkula.app.model.Protocol
@@ -55,6 +70,8 @@ import com.varkula.app.model.ProviderConfig
 import com.varkula.app.model.ReasoningLevel
 import com.varkula.app.model.providerPresets
 import com.varkula.app.util.has
+
+private val SuccessColor = Color(0xFF2E7D32)
 
 // ---------- Провайдеры API ----------
 
@@ -73,20 +90,41 @@ fun ProvidersScreen(vm: AppViewModel, state: AppState, onMenu: () -> Unit) {
         Text(
             "Ключи хранятся только на этом устройстве. Выберите активного провайдера переключателем слева.",
             style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (state.providers.isEmpty()) EmptyHint("Провайдеров пока нет. Нажмите «+», чтобы добавить OpenAI, Claude, Gemini или свой адрес.")
-        LazyColumn(Modifier.weight(1f)) {
-            items(state.providers, key = { it.id }) { p ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { editing = p }) {
-                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(
-                            selected = state.settings.activeProviderId == p.id,
-                            onClick = { vm.setActiveProvider(p.id) },
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text(p.name, style = MaterialTheme.typography.titleMedium)
-                            Text("${p.protocol.label} · ${p.model}", style = MaterialTheme.typography.bodySmall)
-                            Text(p.baseUrl, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+        if (state.providers.isEmpty()) {
+            EmptyState(
+                icon = Icons.Default.Hub,
+                title = "Пока нет провайдеров",
+                text = "Добавьте OpenAI, Claude, Gemini или собственный API-адрес.",
+                actionLabel = "Добавить провайдера",
+                onAction = { creating = true },
+            )
+        } else {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(state.providers, key = { it.id }) { p ->
+                    val active = state.settings.activeProviderId == p.id
+                    AppCard(selected = active, onClick = { editing = p }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = active, onClick = { vm.setActiveProvider(p.id) })
+                            Column(Modifier.weight(1f)) {
+                                Text(p.name, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "${p.protocol.label} · ${p.model}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    p.baseUrl,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                            if (active) StatusChip("Активен", SuccessColor)
+                            IconButton(onClick = { editing = p }) {
+                                Icon(Icons.Default.Edit, contentDescription = "Изменить")
+                            }
                         }
                     }
                 }
@@ -101,15 +139,21 @@ fun ProvidersScreen(vm: AppViewModel, state: AppState, onMenu: () -> Unit) {
             text = {
                 Column {
                     providerPresets().forEach { preset ->
-                        TextButton(onClick = {
-                            creating = false
-                            editing = preset
-                        }) { Text(preset.name) }
+                        TextButton(
+                            onClick = {
+                                creating = false
+                                editing = preset
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(preset.name) }
                     }
-                    TextButton(onClick = {
-                        creating = false
-                        editing = ProviderConfig(name = "", protocol = Protocol.OPENAI_COMPATIBLE, baseUrl = "", model = "")
-                    }) { Text("Свой провайдер…") }
+                    TextButton(
+                        onClick = {
+                            creating = false
+                            editing = ProviderConfig(name = "", protocol = Protocol.OPENAI_COMPATIBLE, baseUrl = "", model = "")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Свой провайдер…") }
                 }
             },
             confirmButton = {},
@@ -147,36 +191,98 @@ private fun ProviderEditor(
     var baseUrl by remember { mutableStateOf(initial.baseUrl) }
     var apiKey by remember { mutableStateOf(initial.apiKey) }
     var model by remember { mutableStateOf(initial.model) }
+    var attempted by remember { mutableStateOf(false) }
+    var typeMenu by remember { mutableStateOf(false) }
+    var showKey by remember { mutableStateOf(false) }
+
+    val nameError = attempted && name.isBlank()
+    val urlValid = baseUrl.trim().startsWith("https://") || baseUrl.trim().startsWith("http://")
+    val urlError = attempted && !urlValid
+    val modelError = attempted && model.isBlank()
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.fillMaxWidth(),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
         title = { Text(if (exists) "Провайдер" else "Новый провайдер") },
         text = {
             Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Название") }, singleLine = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Protocol.entries.forEach { p ->
-                        FilterChip(selected = protocol == p, onClick = { protocol = p }, label = { Text(p.label) })
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Название") },
+                    singleLine = true,
+                    isError = nameError,
+                    supportingText = { if (nameError) Text("Укажите название") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Text("Тип API", style = MaterialTheme.typography.labelLarge)
+                Box(Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { typeMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(protocol.label)
+                    }
+                    DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
+                        Protocol.entries.forEach { p ->
+                            DropdownMenuItem(
+                                text = { Text(p.label) },
+                                onClick = {
+                                    protocol = p
+                                    typeMenu = false
+                                },
+                            )
+                        }
                     }
                 }
-                OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it }, label = { Text("Базовый URL") }, singleLine = true)
+                Text(
+                    if (protocol == Protocol.ANTHROPIC) "Формат Anthropic Messages (Claude)"
+                    else "Формат OpenAI Chat Completions (OpenAI, Gemini, OpenRouter и др.)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it },
+                    label = { Text("Базовый URL") },
+                    singleLine = true,
+                    isError = urlError,
+                    supportingText = { if (urlError) Text("Адрес должен начинаться с https://") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it },
                     label = { Text("API-ключ") },
                     singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showKey = !showKey }) {
+                            Icon(
+                                if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (showKey) "Скрыть ключ" else "Показать ключ",
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("Модель") }, singleLine = true)
+                OutlinedTextField(
+                    value = model,
+                    onValueChange = { model = it },
+                    label = { Text("Модель") },
+                    singleLine = true,
+                    isError = modelError,
+                    supportingText = { if (modelError) Text("Укажите модель") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         },
         confirmButton = {
-            TextButton(
-                enabled = name.isNotBlank() && baseUrl.isNotBlank() && model.isNotBlank(),
-                onClick = {
+            TextButton(onClick = {
+                if (name.isNotBlank() && urlValid && model.isNotBlank()) {
                     onSave(
                         initial.copy(
                             name = name.trim(),
@@ -186,8 +292,10 @@ private fun ProviderEditor(
                             model = model.trim(),
                         )
                     )
-                },
-            ) { Text("Сохранить") }
+                } else {
+                    attempted = true
+                }
+            }) { Text("Сохранить") }
         },
         dismissButton = {
             Row {
@@ -200,13 +308,15 @@ private fun ProviderEditor(
 
 // ---------- Разрешения ----------
 
-private fun permissionItems(): List<Triple<String, String, String>> {
+private data class PermItem(val permission: String, val title: String, val description: String, val icon: ImageVector)
+
+private fun permissionItems(): List<PermItem> {
     val media = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
     return listOf(
-        Triple(Manifest.permission.RECORD_AUDIO, "Микрофон", "Голосовой ввод и голосовой режим"),
-        Triple(Manifest.permission.CAMERA, "Камера", "Съёмка фото для вложения в чат"),
-        Triple(media, "Фото и медиа", "Доступ к галерее. Выбор через системный пикер работает и без этого разрешения"),
-        Triple(Manifest.permission.POST_NOTIFICATIONS, "Уведомления", "Сообщения о завершении долгих задач агента"),
+        PermItem(Manifest.permission.RECORD_AUDIO, "Микрофон", "Голосовой ввод и голосовой режим", Icons.Default.Mic),
+        PermItem(Manifest.permission.CAMERA, "Камера", "Съёмка фото для вложения в чат", Icons.Default.Camera),
+        PermItem(media, "Фото и медиа", "Доступ к галерее. Выбор через системный пикер работает и без него", Icons.Default.Photo),
+        PermItem(Manifest.permission.POST_NOTIFICATIONS, "Уведомления", "Сообщения о завершении долгих задач агента", Icons.Default.Notifications),
     )
 }
 
@@ -217,30 +327,37 @@ fun PermissionsScreen(onMenu: () -> Unit) {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         refresh++
     }
-    val rows = remember(refresh) { permissionItems().map { it to ctx.has(it.first) } }
+    val rows = remember(refresh) { permissionItems().map { it to ctx.has(it.permission) } }
 
     ScreenScaffold("Разрешения", onMenu, scroll = true) {
         Text(
-            "Разрешения запрашиваются только для функций, которыми вы пользуетесь. " +
-                "Файлы агента хранятся в приватной папке приложения и не требуют доступа ко всему хранилищу.",
+            "Разрешения запрашиваются только для функций, которыми вы пользуетесь. Файлы агента хранятся в приватной папке приложения.",
             style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.padding(4.dp))
-        rows.forEach { (item, granted) ->
-            val (perm, title, desc) = item
-            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(title, style = MaterialTheme.typography.titleMedium)
-                        Text(desc, style = MaterialTheme.typography.bodySmall)
-                        Text(
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            rows.forEach { (item, granted) ->
+                AppCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(item.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(item.title, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                item.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        StatusChip(
                             if (granted) "Выдано" else "Не выдано",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            if (granted) SuccessColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     if (!granted) {
-                        OutlinedButton(onClick = { launcher.launch(arrayOf(perm)) }) { Text("Запросить") }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { openAppSettings(ctx) }) { Text("Настройки") }
+                            Button(onClick = { launcher.launch(arrayOf(item.permission)) }) { Text("Запросить") }
+                        }
                     }
                 }
             }
@@ -248,51 +365,75 @@ fun PermissionsScreen(onMenu: () -> Unit) {
     }
 }
 
+private fun openAppSettings(ctx: android.content.Context) {
+    ctx.startActivity(
+        Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+}
+
 // ---------- Настройки ----------
 
 @Composable
 fun SettingsScreen(vm: AppViewModel, state: AppState, onMenu: () -> Unit) {
     ScreenScaffold("Настройки", onMenu, scroll = true) {
-        Text("Режим автономии", style = MaterialTheme.typography.titleSmall)
-        AutonomyMode.entries.forEach { m ->
-            Row(
-                Modifier.fillMaxWidth().clickable { vm.updateSettings { it.copy(autonomy = m) } }.padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(selected = state.settings.autonomy == m, onClick = { vm.updateSettings { it.copy(autonomy = m) } })
-                Column {
-                    Text(m.label)
-                    Text(m.description, style = MaterialTheme.typography.bodySmall)
+        AppCard {
+            Text("Режим автономии", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Насколько самостоятельно агент действует без вашего подтверждения.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            AutonomyMode.entries.forEach { m ->
+                val selected = state.settings.autonomy == m
+                AppCard(selected = selected, onClick = { vm.updateSettings { it.copy(autonomy = m) } }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = selected, onClick = { vm.updateSettings { it.copy(autonomy = m) } })
+                        Column(Modifier.padding(start = 8.dp)) {
+                            Text(m.label, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                m.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        Spacer(Modifier.padding(8.dp))
-        Text("Уровень рассуждения по умолчанию", style = MaterialTheme.typography.titleSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ReasoningLevel.entries.forEach { lvl ->
-                FilterChip(
-                    selected = state.settings.reasoning == lvl,
-                    onClick = { vm.updateSettings { it.copy(reasoning = lvl) } },
-                    label = { Text(lvl.label) },
-                )
+        AppCard {
+            Text("Уровень рассуждения по умолчанию", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ReasoningLevel.entries.forEach { lvl ->
+                    FilterChip(
+                        selected = state.settings.reasoning == lvl,
+                        onClick = { vm.updateSettings { it.copy(reasoning = lvl) } },
+                        label = { Text(lvl.label) },
+                    )
+                }
             }
-        }
-        Text(
-            "Можно менять и в чате. Модель должна поддерживать рассуждение; для остальных параметр игнорируется или отклоняется API.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-
-        Spacer(Modifier.padding(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(
-                checked = state.settings.voiceReplies,
-                onCheckedChange = { on -> vm.updateSettings { it.copy(voiceReplies = on) } },
+            Text(
+                "Можно изменить и во время чата. Для моделей без поддержки рассуждения параметр игнорируется.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text("Озвучивать ответы", style = MaterialTheme.typography.titleSmall)
-                Text("В голосовом режиме ответы читаются вслух", style = MaterialTheme.typography.bodySmall)
+        }
+
+        AppCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Озвучивать ответы", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "В голосовом режиме ответы читаются вслух",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = state.settings.voiceReplies,
+                    onCheckedChange = { on -> vm.updateSettings { it.copy(voiceReplies = on) } },
+                )
             }
         }
     }
