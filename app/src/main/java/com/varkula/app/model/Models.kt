@@ -44,13 +44,13 @@ fun providerPresets(): List<ProviderConfig> = listOf(
     ProviderConfig(name = "OpenAI", protocol = Protocol.OPENAI_COMPATIBLE,
         baseUrl = "https://api.openai.com/v1", model = "gpt-4o"),
     ProviderConfig(name = "Anthropic (Claude)", protocol = Protocol.ANTHROPIC,
-        baseUrl = "https://api.anthropic.com/v1", model = "claude-sonnet-4-5"),
+        baseUrl = "https://api.anthropic.com/v1", model = "claude-sonnet-5-5"),
     ProviderConfig(name = "Google Gemini", protocol = Protocol.OPENAI_COMPATIBLE,
-        baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai", model = "gemini-2.5-flash"),
+        baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai", model = "gemini-3.8-flash"),
     ProviderConfig(name = "OpenRouter", protocol = Protocol.OPENAI_COMPATIBLE,
         baseUrl = "https://openrouter.ai/api/v1", model = "openai/gpt-4o-mini"),
     ProviderConfig(name = "DeepSeek", protocol = Protocol.OPENAI_COMPATIBLE,
-        baseUrl = "https://api.deepseek.com/v1", model = "deepseek-chat"),
+        baseUrl = "https://api.deepseek.com", model = "deepseek-flash"),
 )
 
 /** Факт в базе памяти. fromAgent = true, если факт записал агент, а не пользователь. */
@@ -67,6 +67,8 @@ data class MemoryBase(
     val id: String = newId(),
     val name: String,
     val facts: List<MemoryFact> = emptyList(),
+    /** null — личная база; иначе база проекта. */
+    val projectId: String? = null,
 )
 
 /** Навык — сохранённая процедура, которую агент учитывает в ответах. */

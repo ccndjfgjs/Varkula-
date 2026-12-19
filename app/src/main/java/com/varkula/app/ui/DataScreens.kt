@@ -86,7 +86,8 @@ fun MemoryScreen(vm: AppViewModel, state: AppState, onMenu: () -> Unit) {
                         AppCard(onClick = { openId = b.id }) {
                             Text(b.name, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "Фактов: ${b.facts.size}",
+                                (b.projectId?.let { id -> "Проект: " + state.projects.firstOrNull { it.id == id }?.name } ?: "Личная") +
+                                    " · Фактов: ${b.facts.size}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -96,10 +97,11 @@ fun MemoryScreen(vm: AppViewModel, state: AppState, onMenu: () -> Unit) {
             }
         }
         if (creating) {
-            NameDialog(
+            ScopedNameDialog(
                 title = "Новая база памяти",
-                onConfirm = {
-                    vm.upsertMemoryBase(MemoryBase(name = it))
+                projects = state.projects,
+                onConfirm = { name, projectId ->
+                    vm.upsertMemoryBase(MemoryBase(name = name, projectId = projectId))
                     creating = false
                 },
                 onDismiss = { creating = false },
@@ -350,6 +352,10 @@ fun ProjectsScreen(vm: AppViewModel, state: AppState, onMenu: () -> Unit, onOpen
                 vm.newChat(project.id)
                 onOpenChat()
             },
+            onPickChat = { chatId ->
+                vm.openChat(chatId)
+                onOpenChat()
+            },
         )
     }
 }
@@ -362,8 +368,10 @@ private fun ProjectEditor(
     onBack: () -> Unit,
     onMenu: () -> Unit,
     onOpenChat: () -> Unit,
+    onPickChat: (String) -> Unit,
 ) {
     var name by remember(project.id) { mutableStateOf(project.name) }
+    val projectChats = state.chats.filter { it.projectId == project.id }.sortedByDescending { it.updatedAt }
     var instructions by remember(project.id) { mutableStateOf(project.instructions) }
     var bases by remember(project.id) { mutableStateOf(project.memoryBaseIds) }
     var skills by remember(project.id) { mutableStateOf(project.skillIds) }
@@ -408,6 +416,21 @@ private fun ProjectEditor(
         }
         state.skills.forEach { s ->
             CheckRow(s.name, s.id in skills) { on -> skills = if (on) skills + s.id else skills - s.id }
+        }
+
+        Text("Чаты проекта", style = MaterialTheme.typography.titleSmall)
+        if (projectChats.isEmpty()) {
+            Text("Чатов в проекте пока нет", style = MaterialTheme.typography.bodySmall)
+        }
+        projectChats.forEach { chat ->
+            AppCard(onClick = { onPickChat(chat.id) }) {
+                Text(chat.title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                Text(
+                    "Сообщений: ${chat.messages.size}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

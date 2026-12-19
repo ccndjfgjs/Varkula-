@@ -74,6 +74,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
     val state by vm.state.collectAsState()
     val currentChatId by vm.currentChatId.collectAsState()
     var screen by rememberSaveable { mutableStateOf(Screen.CHAT) }
+    var newChatOpen by rememberSaveable { mutableStateOf(false) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
@@ -90,6 +91,17 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
         if (drawer.isOpen) scope.launch { drawer.close() } else screen = Screen.CHAT
     }
 
+    if (newChatOpen) {
+        NewChatDialog(
+            projects = state.projects,
+            onPick = { projectId ->
+                newChatOpen = false
+                vm.newChat(projectId)
+                go(Screen.CHAT)
+            },
+            onDismiss = { newChatOpen = false },
+        )
+    }
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
@@ -104,10 +116,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                         label = { Text("Новый чат") },
                         icon = { Icon(Icons.Default.Add, contentDescription = null) },
                         selected = false,
-                        onClick = {
-                            vm.newChat()
-                            go(Screen.CHAT)
-                        },
+                        onClick = { newChatOpen = true },
                         modifier = Modifier.padding(horizontal = 12.dp),
                     )
                     LazyColumn(Modifier.weight(1f)) {
@@ -119,7 +128,11 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                                 modifier = Modifier.padding(start = 28.dp, top = 8.dp),
                             )
                         }
-                        items(state.chats.sortedByDescending { it.updatedAt }, key = { it.id }) { chat ->
+                        // В список «Чаты» попадают только обычные чаты; чаты проектов — внутри проекта.
+                        items(
+                            state.chats.filter { it.projectId == null }.sortedByDescending { it.updatedAt },
+                            key = { it.id },
+                        ) { chat ->
                             NavigationDrawerItem(
                                 label = { Text(chat.title, maxLines = 1) },
                                 selected = chat.id == currentChatId && screen == Screen.CHAT,

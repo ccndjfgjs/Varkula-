@@ -1,6 +1,8 @@
 package com.varkula.app.ui
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -9,6 +11,7 @@ import com.varkula.app.agent.ApprovalRequest
 import com.varkula.app.agent.AgentRunner
 import com.varkula.app.agent.buildTools
 import com.varkula.app.data.Store
+import com.varkula.app.data.VarkulaDatabase
 import com.varkula.app.model.AppState
 import com.varkula.app.model.Attachment
 import com.varkula.app.model.Chat
@@ -38,7 +41,7 @@ private val TEXT_MIMES = setOf("application/json", "application/xml", "applicati
 /** Связывает UI, хранилище, агента и голос. */
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val store = Store(File(app.filesDir, "state.json"))
+    private val store = Store(VarkulaDatabase.create(app), File(app.filesDir, "state.json"))
     val state: StateFlow<AppState> = store.state
     val workspaceRoot = File(app.filesDir, "workspaces")
 
@@ -157,10 +160,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val content = cr.openInputStream(uri)?.bufferedReader()?.use { it.readText().take(100_000) }.orEmpty()
                     texts += "[Файл: $name]\n$content"
                 }
+                mime.startsWith("video/") -> {
+                    // Модели передаём кадр из ролика: полное видео большинство API не принимает.
+                    extractVideoFrame(uri)?.let { atts += it }
+                    texts += "[Видео $name: передан кадр на 1-й секунде, полный ролик не отправляется]"
+                }
                 else -> texts += "[Файл $name ($mime) пока не поддерживается]"
             }
         }
         return atts to texts.joinToString("\n\n")
+    }
+
+    private fun extractVideoFrame(uri: Uri): Attachment? {
+        val app = getApplication<Application>()
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(app, uri)
+            val bitmap = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime()
+                ?: return null
+            val dest = File(app.filesDir, "attachments/${newId()}.jpg")
+            dest.parentFile?.mkdirs()
+            dest.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            Attachment(dest.path, "image/jpeg")
+        } catch (e: Exception) {
+            null
+        } finally {
+            retriever.release()
+        }
     }
 
     fun approve(yes: Boolean) = runner.resolve(yes)
