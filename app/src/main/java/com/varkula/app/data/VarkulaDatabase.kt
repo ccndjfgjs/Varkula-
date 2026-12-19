@@ -19,7 +19,7 @@ import androidx.room.Transaction
  */
 @Entity(
     tableName = "records",
-    primaryKey = ["kind", "id"],
+    primaryKeys = ["kind", "id"],
     indices = [Index(value = ["kind", "parentId"])],
 )
 data class RecordEntity(
