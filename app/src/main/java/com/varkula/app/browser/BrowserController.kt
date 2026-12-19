@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.WebExtension
@@ -28,7 +29,7 @@ class BrowserController(private val app: Application) {
     val currentUrl = MutableStateFlow("")
 
     private val portFlow = MutableStateFlow<WebExtension.Port?>(null)
-    private val pendingReplies = ConcurrentHashMap<String, CompletableDeferred<Map<*, *>>>()
+    private val pendingReplies = ConcurrentHashMap<String, CompletableDeferred<Map<String, Any?>>>()
 
     private var runtime: GeckoRuntime? = null
     private var session: GeckoSession? = null
@@ -62,7 +63,7 @@ class BrowserController(private val app: Application) {
             portFlow.value = port
             port.setDelegate(object : WebExtension.PortDelegate {
                 override fun onPortMessage(message: Any, source: WebExtension.Port) {
-                    val map = message as? Map<*, *> ?: return
+                    val map = toMap(message) ?: return
                     val id = map["id"] as? String ?: return
                     pendingReplies.remove(id)?.complete(map)
                 }
@@ -72,6 +73,13 @@ class BrowserController(private val app: Application) {
                 }
             })
         }
+    }
+
+    /** GeckoView присылает JSON-объекты (JSONObject); поддерживаем и Map на всякий случай. */
+    private fun toMap(message: Any): Map<String, Any?>? = when (message) {
+        is JSONObject -> message.keys().asSequence().associateWith { message.opt(it) }
+        is Map<*, *> -> message.entries.associate { it.key.toString() to it.value }
+        else -> null
     }
 
     /** Агент ждёт, пока пользователь не вернёт управление (не дольше 10 минут). */
@@ -109,15 +117,16 @@ class BrowserController(private val app: Application) {
         return r["data"]?.toString() ?: "Введено"
     }
 
-    private suspend fun send(op: String, args: Map<String, Any?>): Map<*, *> {
+    private suspend fun send(op: String, args: Map<String, Any?>): Map<String, Any?> {
         waitForAgentTurn()
         ensureStarted()
         val p = withTimeoutOrNull(CONNECT_LIMIT_MS) { portFlow.filterNotNull().first() }
             ?: error("Движок браузера ещё запускается, повторите через пару секунд")
         val id = newId()
-        val reply = CompletableDeferred<Map<*, *>>()
+        val reply = CompletableDeferred<Map<String, Any?>>()
         pendingReplies[id] = reply
-        withContext(Dispatchers.Main) { p.postMessage(mapOf<String, Any?>("id" to id, "op" to op) + args) }
+        val payload = JSONObject(mapOf<String, Any?>("id" to id, "op" to op) + args)
+        withContext(Dispatchers.Main) { p.postMessage(payload) }
         val result = withTimeoutOrNull(COMMAND_LIMIT_MS) { reply.await() }
         if (result == null) {
             pendingReplies.remove(id)
