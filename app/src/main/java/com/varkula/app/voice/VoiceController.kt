@@ -25,7 +25,8 @@ enum class VoicePhase { IDLE, LISTENING, THINKING, SPEAKING }
 /**
  * Голосовой ввод (SpeechRecognizer) и озвучивание ответов.
  * Озвучка: системный TextToSpeech либо облачный Google Cloud TTS (с откатом на системный при ошибке).
- * Все колбэки вызываются в главном потоке.
+ * Каждый запуск озвучки получает номер поколения; остановка увеличивает его, и устаревшие
+ * колбэки и ответы облака просто игнорируются. Все колбэки вызываются в главном потоке.
  */
 class VoiceController(
     private val context: Context,
@@ -40,6 +41,9 @@ class VoiceController(
     private var ttsReady = false
     private var player: MediaPlayer? = null
 
+    /** Текущее поколение озвучки. Увеличивается при каждой новой озвучке и при остановке. */
+    private var generation = 0
+
     init {
         tts = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
@@ -47,19 +51,21 @@ class VoiceController(
                 tts?.language = Locale.getDefault()
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {}
-                    override fun onDone(utteranceId: String?) {
-                        finishSpeech()
-                    }
-
-                    override fun onError(utteranceId: String?) {
-                        finishSpeech()
-                    }
+                    override fun onDone(utteranceId: String?) = finishIfCurrent(utteranceId)
+                    override fun onError(utteranceId: String?) = finishIfCurrent(utteranceId)
                 })
             }
         }
     }
 
-    private fun finishSpeech() = main.post { onSpeakDone() }
+    /** Сообщает о конце речи, только если это актуальная озвучка (не остановленная и не устаревшая). */
+    private fun finishIfCurrent(utteranceId: String?) {
+        if (utteranceId == "varkula-$generation") main.post { onSpeakDone() }
+    }
+
+    private fun finishGen(gen: Int) {
+        if (gen == generation) main.post { onSpeakDone() }
+    }
 
     fun listen() {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
@@ -88,36 +94,40 @@ class VoiceController(
     fun speak(text: String, engine: TtsEngine, apiKey: String) {
         // Убираем разметку Markdown, чтобы синтезатор не читал символы.
         val clean = text.replace(Regex("[*_#`>]"), "").trim()
+        stopSpeaking()
+        val gen = generation
         if (clean.isEmpty()) {
-            finishSpeech()
+            finishGen(gen)
             return
         }
         if (engine == TtsEngine.GOOGLE_CLOUD && apiKey.isNotBlank()) {
             Thread {
                 val result = runCatching { CloudTts.synthesize(clean, apiKey) }
                 main.post {
-                    result.onSuccess { playMp3(it) }
+                    // Остановку во время запроса уважаем: устаревший ответ не проигрываем.
+                    if (gen != generation) return@post
+                    result.onSuccess { playMp3(it, gen) }
                         .onFailure {
                             onNotice("Google TTS недоступен, озвучиваю системным голосом")
-                            speakDevice(clean)
+                            speakDevice(clean, gen)
                         }
                 }
             }.start()
         } else {
-            speakDevice(clean)
+            speakDevice(clean, gen)
         }
     }
 
-    private fun speakDevice(clean: String) {
+    private fun speakDevice(clean: String, gen: Int) {
         if (!ttsReady) {
-            finishSpeech()
+            finishGen(gen)
             return
         }
-        val result = tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "varkula-reply")
-        if (result == TextToSpeech.ERROR) finishSpeech()
+        val result = tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "varkula-$gen")
+        if (result == TextToSpeech.ERROR) finishGen(gen)
     }
 
-    private fun playMp3(bytes: ByteArray) {
+    private fun playMp3(bytes: ByteArray, gen: Int) {
         try {
             val file = File(context.cacheDir, "reply.mp3")
             file.writeBytes(bytes)
@@ -130,18 +140,19 @@ class VoiceController(
                         .build()
                 )
                 setDataSource(file.path)
-                setOnCompletionListener { finishSpeech() }
-                setOnErrorListener { _, _, _ -> finishSpeech(); true }
+                setOnCompletionListener { finishGen(gen) }
+                setOnErrorListener { _, _, _ -> finishGen(gen); true }
                 prepare()
                 start()
             }
         } catch (e: Exception) {
-            finishSpeech()
+            finishGen(gen)
         }
     }
 
-    /** Останавливает озвучку (и системную, и облачную), не трогая распознавание. */
+    /** Останавливает озвучку (системную и облачную), включая запрос, который ещё в пути. Распознавание не трогает. */
     fun stopSpeaking() {
+        generation++
         tts?.stop()
         player?.let {
             runCatching { it.stop() }

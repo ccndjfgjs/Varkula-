@@ -83,6 +83,7 @@ import com.varkula.app.model.Role
 import com.varkula.app.util.has
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.HorizontalDivider
@@ -96,6 +97,7 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: () ->
     val pending by vm.pending.collectAsState()
     val voiceMode by vm.voiceMode.collectAsState()
     val notice by vm.notice.collectAsState()
+    val speakingText by vm.speakingText.collectAsState()
 
     var input by rememberSaveable { mutableStateOf("") }
     var uris by remember { mutableStateOf<List<Uri>>(emptyList()) }
@@ -292,7 +294,7 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: () ->
                 ) {
                     itemsIndexed(chat.messages, key = { _, m -> m.id }) { i, m ->
                         if (i == chat.contextFromIndex && i > 0) ContextDivider()
-                        MessageItem(m, onSpeak = { vm.speakMessage(it) })
+                        MessageItem(m, speaking = speakingText == m.text, onSpeak = { vm.speakMessage(it) })
                     }
                     if (chat.contextFromIndex > 0 && chat.contextFromIndex >= chat.messages.size) {
                         item { ContextDivider() }
@@ -330,7 +332,7 @@ private fun <T> ChoiceChip(label: String, value: T, options: List<Pair<T, String
 }
 
 @Composable
-private fun MessageItem(m: ChatMessage, onSpeak: (String) -> Unit) {
+private fun MessageItem(m: ChatMessage, speaking: Boolean, onSpeak: (String) -> Unit) {
     val clipboard = LocalClipboardManager.current
     when (m.role) {
         Role.USER -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
@@ -354,7 +356,11 @@ private fun MessageItem(m: ChatMessage, onSpeak: (String) -> Unit) {
                         Icon(Icons.Default.ContentCopy, contentDescription = "Копировать ответ")
                     }
                     IconButton(onClick = { onSpeak(m.text) }) {
-                        Icon(Icons.Default.VolumeUp, contentDescription = "Озвучить ответ")
+                        if (speaking) {
+                            Icon(Icons.Default.Stop, contentDescription = "Остановить озвучку")
+                        } else {
+                            Icon(Icons.Default.VolumeUp, contentDescription = "Озвучить ответ")
+                        }
                     }
                 }
             }

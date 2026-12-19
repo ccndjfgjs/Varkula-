@@ -62,6 +62,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val voiceMode = MutableStateFlow(false)
     val voicePhase = MutableStateFlow(VoicePhase.IDLE)
     val voiceHeard = MutableStateFlow("")
+    /** Текст ответа, который озвучивается сейчас (нужен кнопке у сообщения, чтобы показать «стоп»). */
+    val speakingText = MutableStateFlow<String?>(null)
     val notice = MutableStateFlow<String?>(null)
 
     private val voice: VoiceController = VoiceController(
@@ -82,6 +84,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         },
         onNotice = { msg -> notice.value = msg },
         onSpeakDone = {
+            speakingText.value = null
             // После озвучивания ответа в голосовом режиме снова слушаем пользователя.
             if (voiceMode.value) {
                 voicePhase.value = VoicePhase.LISTENING
@@ -132,8 +135,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Озвучивает один ответ ассистента выбранным движком (кнопка у сообщения). */
     fun speakMessage(text: String) {
+        // Повторное нажатие на тот же ответ останавливает озвучку.
+        if (speakingText.value == text) {
+            stopSpeaking()
+            return
+        }
         val s = state.value.settings
+        speakingText.value = text
         voice.speak(text, s.ttsEngine, s.googleTtsKey)
+    }
+
+    fun stopSpeaking() {
+        speakingText.value = null
+        voice.stopSpeaking()
     }
 
     fun deleteChat(id: String) {
@@ -163,6 +177,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val reply = lastAssistantText(chatId)
                 if (settings.voiceReplies && reply.isNotBlank()) {
                     voicePhase.value = VoicePhase.SPEAKING
+                    speakingText.value = reply
                     voice.speak(reply, settings.ttsEngine, settings.googleTtsKey)
                 } else {
                     voicePhase.value = VoicePhase.LISTENING
