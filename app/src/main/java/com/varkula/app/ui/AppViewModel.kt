@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.varkula.app.agent.ApprovalRequest
+import com.varkula.app.browser.BrowserController
 import com.varkula.app.agent.AgentRunner
 import com.varkula.app.agent.buildTools
 import com.varkula.app.data.Store
@@ -45,6 +46,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<AppState> = store.state
     val workspaceRoot = File(app.filesDir, "workspaces")
 
+    /** Браузер Firefox: общий для агента и пользователя, с перехватом управления. */
+    val browser = BrowserController(app)
+
     private val runner = AgentRunner(
         store = store,
         llm = LlmClient { att -> encodeImage(File(att.path)) },
@@ -54,6 +58,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         openUrl = { url ->
             app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         },
+        browser = browser,
     )
 
     val busy: StateFlow<Boolean> = runner.busy

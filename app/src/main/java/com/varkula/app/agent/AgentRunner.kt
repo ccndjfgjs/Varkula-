@@ -1,5 +1,6 @@
 package com.varkula.app.agent
 
+import com.varkula.app.browser.BrowserController
 import com.varkula.app.data.Store
 import com.varkula.app.model.AppState
 import com.varkula.app.model.Attachment
@@ -44,6 +45,7 @@ class AgentRunner(
     private val http: OkHttpClient,
     private val workspaceRoot: File,
     private val openUrl: (String) -> Unit,
+    private val browser: BrowserController,
 ) {
     val pending = MutableStateFlow<ApprovalRequest?>(null)
     val busy = MutableStateFlow(false)
@@ -127,7 +129,7 @@ class AgentRunner(
             if (!approved) return result("Пользователь отклонил это действие.", error = true)
         }
 
-        val ctx = ToolContext(store, http, workspace(project), project, openUrl)
+        val ctx = ToolContext(store, http, workspace(project), project, openUrl, browser)
         return try {
             result(tool.exec(parseJsonObject(call.arguments), ctx))
         } catch (e: Exception) {
