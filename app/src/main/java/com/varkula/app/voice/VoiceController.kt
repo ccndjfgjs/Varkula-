@@ -47,8 +47,13 @@ class VoiceController(
                 tts?.language = Locale.getDefault()
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {}
-                    override fun onDone(utteranceId: String?) = finishSpeech()
-                    override fun onError(utteranceId: String?) = finishSpeech()
+                    override fun onDone(utteranceId: String?) {
+                        finishSpeech()
+                    }
+
+                    override fun onError(utteranceId: String?) {
+                        finishSpeech()
+                    }
                 })
             }
         }
