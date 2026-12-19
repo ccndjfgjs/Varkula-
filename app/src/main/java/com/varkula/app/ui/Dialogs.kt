@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -103,4 +104,48 @@ private fun ScopeRow(title: String, hint: String, selected: Boolean, onSelect: (
             Text(hint, style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+/** Какие базы памяти подключены к чату. Личные и базы проекта подключаются автоматически. */
+@Composable
+fun ChatMemoryDialog(
+    state: com.varkula.app.model.AppState,
+    chat: com.varkula.app.model.Chat,
+    onToggle: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val project = state.projects.firstOrNull { it.id == chat.projectId }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Память для этого чата") },
+        text = {
+            Column {
+                if (state.memoryBases.isEmpty()) {
+                    Text("Баз памяти пока нет. Создайте их в разделе «Память».")
+                }
+                state.memoryBases.forEach { b ->
+                    val auto = b.projectId == null || b.id in (project?.memoryBaseIds).orEmpty()
+                    val checked = auto || b.id in chat.contextBaseIds
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = checked,
+                            enabled = !auto,
+                            onCheckedChange = { onToggle(b.id) },
+                        )
+                        Column(Modifier.padding(start = 4.dp)) {
+                            Text(b.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                if (auto) "подключена автоматически" else "только для этого чата",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(onClick = onDismiss) { Text("Готово") } },
+    )
 }

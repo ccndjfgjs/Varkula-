@@ -113,6 +113,8 @@ data class ChatMessage(
     val thinking: String? = null,
     val thinkingSignature: String? = null,
     val isError: Boolean = false,
+    /** Навыки, которые пользователь вызвал через «@» в этом сообщении. */
+    val skillIds: List<String> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
 )
 
@@ -123,6 +125,10 @@ data class Chat(
     val projectId: String? = null,
     val messages: List<ChatMessage> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis(),
+    /** Сообщения с этого индекса передаются модели; меньшие остаются в истории (команда «Очистить контекст»). */
+    val contextFromIndex: Int = 0,
+    /** Базы памяти, подключённые к этому чату вручную. */
+    val contextBaseIds: List<String> = emptyList(),
 )
 
 /** Движок озвучки ответов: системный TextToSpeech (на Android обычно Google) или облачный Google Cloud TTS. */

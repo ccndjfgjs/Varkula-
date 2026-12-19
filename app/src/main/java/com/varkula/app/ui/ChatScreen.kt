@@ -81,6 +81,12 @@ import com.varkula.app.model.ChatMessage
 import com.varkula.app.model.ReasoningLevel
 import com.varkula.app.model.Role
 import com.varkula.app.util.has
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material3.HorizontalDivider
+import com.varkula.app.model.Skill
 
 @Composable
 fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: () -> Unit) {
@@ -94,6 +100,7 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: () ->
     var input by rememberSaveable { mutableStateOf("") }
     var uris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var attachMenu by remember { mutableStateOf(false) }
+    var memoryDialog by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
 
@@ -126,6 +133,15 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: () ->
         VoiceOverlay(vm, state, chat) { vm.setVoiceMode(false) }
     }
 
+    if (memoryDialog && chat != null) {
+        ChatMemoryDialog(
+            state = state,
+            chat = chat,
+            onToggle = { vm.toggleContextBase(it) },
+            onDismiss = { memoryDialog = false },
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -148,6 +164,19 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: () ->
                         }
                     }
                 }
+                CommandHints(
+                    input = input,
+                    skills = state.skills,
+                    onCommand = { key ->
+                        input = ""
+                        when (key) {
+                            "clear" -> vm.clearContext()
+                            "new" -> vm.newChatInCurrentProject()
+                            "memory" -> memoryDialog = true
+                        }
+                    },
+                    onSkill = { name -> input = input.substringBeforeLast("@") + "@$name " },
+                )
                 Row(verticalAlignment = Alignment.Bottom) {
                     Box {
                         IconButton(onClick = { attachMenu = true }) {
@@ -166,6 +195,23 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: () ->
                                 onClick = {
                                     attachMenu = false
                                     pickDocs.launch(arrayOf("*/*"))
+                                },
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Очистить контекст") },
+                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                                onClick = {
+                                    attachMenu = false
+                                    vm.clearContext()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Память для этого чата") },
+                                leadingIcon = { Icon(Icons.Default.Storage, contentDescription = null) },
+                                onClick = {
+                                    attachMenu = false
+                                    memoryDialog = true
                                 },
                             )
                         }
@@ -244,7 +290,13 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: () ->
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(chat.messages, key = { it.id }) { MessageItem(it) }
+                    itemsIndexed(chat.messages, key = { _, m -> m.id }) { i, m ->
+                        if (i == chat.contextFromIndex && i > 0) ContextDivider()
+                        MessageItem(m, onSpeak = { vm.speakMessage(it) })
+                    }
+                    if (chat.contextFromIndex > 0 && chat.contextFromIndex >= chat.messages.size) {
+                        item { ContextDivider() }
+                    }
                     pending?.let { req ->
                         item { ApprovalCard(req) { yes -> vm.approve(yes) } }
                     }
@@ -278,7 +330,7 @@ private fun <T> ChoiceChip(label: String, value: T, options: List<Pair<T, String
 }
 
 @Composable
-private fun MessageItem(m: ChatMessage) {
+private fun MessageItem(m: ChatMessage, onSpeak: (String) -> Unit) {
     val clipboard = LocalClipboardManager.current
     when (m.role) {
         Role.USER -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
@@ -297,8 +349,13 @@ private fun MessageItem(m: ChatMessage) {
                 Text(m.text)
             }
             if (m.text.isNotBlank() && !m.isError) {
-                IconButton(onClick = { clipboard.setText(AnnotatedString(m.text)) }) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = "Копировать ответ")
+                Row {
+                    IconButton(onClick = { clipboard.setText(AnnotatedString(m.text)) }) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = "Копировать ответ")
+                    }
+                    IconButton(onClick = { onSpeak(m.text) }) {
+                        Icon(Icons.Default.VolumeUp, contentDescription = "Озвучить ответ")
+                    }
                 }
             }
             m.toolCalls.forEach {
@@ -363,5 +420,96 @@ private fun ApprovalCard(req: ApprovalRequest, onDecide: (Boolean) -> Unit) {
                 Button(onClick = { onDecide(true) }) { Text("Разрешить") }
             }
         }
+    }
+}
+
+/** Команды, которые открываются по «/» в поле ввода. */
+private data class SlashCommand(val key: String, val title: String, val hint: String)
+
+private val slashCommands = listOf(
+    SlashCommand("clear", "/clear — Очистить контекст", "модель забудет прошлые сообщения, история останется"),
+    SlashCommand("new", "/new — Новый чат", "в том же проекте, что и текущий чат"),
+    SlashCommand("memory", "/memory — Память для чата", "подключить базы памяти только к этому чату"),
+)
+
+/**
+ * Подсказки над полем ввода: «/» — команды, «@» — навыки.
+ * Ничего не показывает, если курсор не в команде и не в упоминании.
+ */
+@Composable
+private fun CommandHints(
+    input: String,
+    skills: List<Skill>,
+    onCommand: (String) -> Unit,
+    onSkill: (String) -> Unit,
+) {
+    val slashQuery = if (input.startsWith("/") && !input.contains(' ')) input.drop(1).lowercase() else null
+    val mention = Regex("(?:^|\\s)@([^\\s@]*)$").find(input)?.groupValues?.get(1)
+
+    if (slashQuery != null) {
+        val matches = slashCommands.filter { it.key.startsWith(slashQuery) }
+        if (matches.isNotEmpty()) {
+            HintCard {
+                matches.forEach { c ->
+                    HintRow(c.title, c.hint) { onCommand(c.key) }
+                }
+            }
+        }
+    } else if (mention != null) {
+        val matches = skills.filter { it.enabled && it.name.contains(mention, ignoreCase = true) }
+        HintCard {
+            if (matches.isEmpty()) {
+                Text(
+                    if (skills.isEmpty()) "Навыков пока нет: создайте их в разделе «Навыки»"
+                    else "Нет навыков с таким именем",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(12.dp),
+                )
+            } else {
+                matches.forEach { sk -> HintRow("@${sk.name}", sk.description) { onSkill(sk.name) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HintCard(content: @Composable () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 2.dp,
+    ) {
+        Column(Modifier.padding(vertical = 4.dp)) { content() }
+    }
+}
+
+@Composable
+private fun HintRow(title: String, hint: String, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyMedium)
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Разделитель: сообщения выше не передаются модели. */
+@Composable
+private fun ContextDivider() {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HorizontalDivider(Modifier.weight(1f))
+        Text(
+            "  Контекст очищен  ",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        HorizontalDivider(Modifier.weight(1f))
     }
 }

@@ -103,6 +103,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         currentChatId.value = id
     }
 
+    /** Команда «Очистить контекст»: история остаётся, но модель видит только сообщения после этой точки. */
+    fun clearContext() {
+        val id = currentChatId.value ?: return
+        store.update { s ->
+            s.copy(chats = s.chats.map { c -> if (c.id == id) c.copy(contextFromIndex = c.messages.size) else c })
+        }
+    }
+
+    /** Подключает или отключает базу памяти только для текущего чата. */
+    fun toggleContextBase(baseId: String) {
+        val id = currentChatId.value ?: return
+        store.update { s ->
+            s.copy(chats = s.chats.map { c ->
+                if (c.id != id) c else {
+                    val on = baseId !in c.contextBaseIds
+                    c.copy(contextBaseIds = if (on) c.contextBaseIds + baseId else c.contextBaseIds - baseId)
+                }
+            })
+        }
+    }
+
+    /** Команда «Новый чат» внутри того же проекта, что и текущий чат. */
+    fun newChatInCurrentProject() {
+        val projectId = state.value.chats.firstOrNull { it.id == currentChatId.value }?.projectId
+        newChat(projectId)
+    }
+
+    /** Озвучивает один ответ ассистента выбранным движком (кнопка у сообщения). */
+    fun speakMessage(text: String) {
+        val s = state.value.settings
+        voice.speak(text, s.ttsEngine, s.googleTtsKey)
+    }
+
     fun deleteChat(id: String) {
         store.update { s -> s.copy(chats = s.chats.filterNot { it.id == id }) }
         if (currentChatId.value == id) currentChatId.value = null
@@ -119,7 +152,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val (attachments, extraText) = withContext(Dispatchers.IO) { importAttachments(uris) }
             val full = listOf(text.trim(), extraText).filter { it.isNotBlank() }.joinToString("\n\n")
-            runner.send(chatId, full, attachments)
+            // «@имя» вызывает навык на это сообщение; имена сравниваются без учёта регистра.
+            val invoked = state.value.skills
+                .filter { it.enabled && text.contains("@${it.name}", ignoreCase = true) }
+                .map { it.id }
+            runner.send(chatId, full, attachments, invoked)
 
             if (voiceMode.value) {
                 val settings = state.value.settings
