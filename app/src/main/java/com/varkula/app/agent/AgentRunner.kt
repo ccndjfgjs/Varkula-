@@ -174,9 +174,9 @@ class AgentRunner(
             appendLine("Пользователь явно вызвал навыки для этого сообщения:")
             invoked.forEach { appendLine("- ${it.name}:\n  ${it.instructions}") }
         }
-        // Личные базы доступны всегда; базы проекта — внутри проекта; остальные — только если подключены к чату.
+        // Базы проекта подключаются внутри проекта; любые другие базы — только если выбраны для этого чата.
         val bases = s.memoryBases.filter {
-            it.projectId == null || it.id in (project?.memoryBaseIds).orEmpty() || it.id in chat.contextBaseIds
+            it.id in (project?.memoryBaseIds).orEmpty() || it.id in chat.contextBaseIds
         }
         if (bases.isNotEmpty()) {
             appendLine()
