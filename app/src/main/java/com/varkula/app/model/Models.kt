@@ -123,12 +123,21 @@ data class Chat(
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
+/** Движок озвучки ответов: системный TextToSpeech (на Android обычно Google) или облачный Google Cloud TTS. */
+@Serializable
+enum class TtsEngine(val label: String, val description: String) {
+    DEVICE("На телефоне", "системный TextToSpeech, работает офлайн, если голос скачан"),
+    GOOGLE_CLOUD("Google Cloud TTS", "облачный синтез по вашему API-ключу, качество выше, требует интернет"),
+}
+
 @Serializable
 data class Settings(
     val activeProviderId: String? = null,
     val reasoning: ReasoningLevel = ReasoningLevel.MEDIUM,
     val autonomy: AutonomyMode = AutonomyMode.ASK_RISKY,
     val voiceReplies: Boolean = false,
+    val ttsEngine: TtsEngine = TtsEngine.DEVICE,
+    val googleTtsKey: String = "",
 )
 
 /** Всё состояние приложения; хранится в одном JSON-файле в приватной папке приложения. */

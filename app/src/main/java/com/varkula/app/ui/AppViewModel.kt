@@ -23,6 +23,8 @@ import com.varkula.app.model.newId
 import com.varkula.app.net.LlmClient
 import com.varkula.app.util.encodeImage
 import com.varkula.app.voice.VoiceController
+import com.varkula.app.voice.NO_SPEECH
+import com.varkula.app.voice.VoicePhase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,18 +57,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val pending: StateFlow<ApprovalRequest?> = runner.pending
     val currentChatId = MutableStateFlow<String?>(null)
     val voiceMode = MutableStateFlow(false)
+    val voicePhase = MutableStateFlow(VoicePhase.IDLE)
+    val voiceHeard = MutableStateFlow("")
     val notice = MutableStateFlow<String?>(null)
 
     private val voice: VoiceController = VoiceController(
         context = app,
-        onText = { text -> sendMessage(text, emptyList()) },
-        onFail = { msg ->
-            voiceMode.value = false
-            notice.value = msg
+        onText = { text ->
+            voiceHeard.value = text
+            voicePhase.value = VoicePhase.THINKING
+            sendMessage(text, emptyList())
         },
+        onFail = { msg ->
+            if (voiceMode.value && msg.startsWith(NO_SPEECH)) {
+                // Тишина или неразборчиво: в голосовом режиме просто слушаем снова.
+                voice.listen()
+            } else {
+                notice.value = msg
+                endVoiceMode()
+            }
+        },
+        onNotice = { msg -> notice.value = msg },
         onSpeakDone = {
             // После озвучивания ответа в голосовом режиме снова слушаем пользователя.
-            if (voiceMode.value) voice.listen()
+            if (voiceMode.value) {
+                voicePhase.value = VoicePhase.LISTENING
+                voice.listen()
+            }
         },
     )
 
@@ -92,6 +109,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (text.isBlank() && uris.isEmpty()) return
         if (runner.busy.value) {
             notice.value = "Дождитесь ответа агента"
+            if (voiceMode.value) voice.listen()
             return
         }
         val chatId = currentChatId.value ?: newChat()
@@ -101,8 +119,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             runner.send(chatId, full, attachments)
 
             if (voiceMode.value) {
+                val settings = state.value.settings
                 val reply = lastAssistantText(chatId)
-                if (state.value.settings.voiceReplies && reply.isNotBlank()) voice.speak(reply) else voice.listen()
+                if (settings.voiceReplies && reply.isNotBlank()) {
+                    voicePhase.value = VoicePhase.SPEAKING
+                    voice.speak(reply, settings.ttsEngine, settings.googleTtsKey)
+                } else {
+                    voicePhase.value = VoicePhase.LISTENING
+                    voice.listen()
+                }
             }
         }
     }
@@ -150,8 +175,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun listenOnce() = voice.listen()
 
     fun setVoiceMode(on: Boolean) {
-        voiceMode.value = on
-        if (on) voice.listen() else voice.stop()
+        if (on) {
+            voiceMode.value = true
+            voicePhase.value = VoicePhase.LISTENING
+            voice.listen()
+        } else {
+            endVoiceMode()
+        }
+    }
+
+    /** Выключает голосовой режим и останавливает запись и озвучку. */
+    private fun endVoiceMode() {
+        voiceMode.value = false
+        voicePhase.value = VoicePhase.IDLE
+        voice.stop()
+    }
+
+    /** Пауза: остановить речь, но оставить режим открытым. */
+    fun toggleMicPause() {
+        if (voiceMode.value) {
+            voice.stopSpeaking()
+            voice.listen()
+            voicePhase.value = VoicePhase.LISTENING
+        }
     }
 
     // ----- Настройки -----

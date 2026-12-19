@@ -122,6 +122,10 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: () ->
         if (count > 0) listState.animateScrollToItem(count - 1)
     }
 
+    if (voiceMode) {
+        VoiceOverlay(vm, state, chat) { vm.setVoiceMode(false) }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(

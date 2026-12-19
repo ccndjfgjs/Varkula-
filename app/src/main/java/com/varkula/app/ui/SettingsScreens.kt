@@ -66,6 +66,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.varkula.app.model.AppState
 import com.varkula.app.model.AutonomyMode
 import com.varkula.app.model.Protocol
+import com.varkula.app.model.TtsEngine
 import com.varkula.app.model.ProviderConfig
 import com.varkula.app.model.ReasoningLevel
 import com.varkula.app.model.providerPresets
@@ -433,6 +434,41 @@ fun SettingsScreen(vm: AppViewModel, state: AppState, onMenu: () -> Unit) {
                 Switch(
                     checked = state.settings.voiceReplies,
                     onCheckedChange = { on -> vm.updateSettings { it.copy(voiceReplies = on) } },
+                )
+            }
+        }
+
+        AppCard {
+            Text("Движок озвучки", style = MaterialTheme.typography.titleMedium)
+            TtsEngine.entries.forEach { e ->
+                val selected = state.settings.ttsEngine == e
+                AppCard(selected = selected, onClick = { vm.updateSettings { it.copy(ttsEngine = e) } }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = selected, onClick = { vm.updateSettings { it.copy(ttsEngine = e) } })
+                        Column(Modifier.padding(start = 8.dp)) {
+                            Text(e.label, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                e.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            if (state.settings.ttsEngine == TtsEngine.GOOGLE_CLOUD) {
+                OutlinedTextField(
+                    value = state.settings.googleTtsKey,
+                    onValueChange = { v -> vm.updateSettings { it.copy(googleTtsKey = v.trim()) } },
+                    label = { Text("API-ключ Google Cloud") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "Нужен ключ с включённым Cloud Text-to-Speech. Если сервис недоступен, озвучка переключается на системный голос.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
