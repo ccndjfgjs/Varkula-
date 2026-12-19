@@ -49,7 +49,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 
     // Движок Firefox (Gecko) для встроенного браузера.
-    implementation("org.mozilla.geckoview:geckoview-omni:162.0.20261214154921")
+    implementation("org.mozilla.geckoview:geckoview-omni:141.0.20250806102122")
 
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")

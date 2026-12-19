@@ -117,7 +117,7 @@ class BrowserController(private val app: Application) {
         val id = newId()
         val reply = CompletableDeferred<Map<*, *>>()
         pendingReplies[id] = reply
-        withContext(Dispatchers.Main) { p.postMessage(mapOf("id" to id, "op" to op) + args) }
+        withContext(Dispatchers.Main) { p.postMessage(mapOf<String, Any?>("id" to id, "op" to op) + args) }
         val result = withTimeoutOrNull(COMMAND_LIMIT_MS) { reply.await() }
         if (result == null) {
             pendingReplies.remove(id)
