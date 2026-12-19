@@ -16,10 +16,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -63,23 +67,41 @@ fun MemoryScreen(vm: AppViewModel, state: AppState, onMenu: () -> Unit) {
                 IconButton(onClick = { creating = true }) { Icon(Icons.Default.Add, contentDescription = "Создать базу") }
             },
         ) {
-            EmptyHint("Базы памяти подключаются к проектам. Агент записывает туда факты сам, а вы можете добавлять и удалять их вручную.")
-            LazyColumn(Modifier.weight(1f)) {
-                items(state.memoryBases, key = { it.id }) { b ->
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { openId = b.id }) {
-                        Column(Modifier.padding(12.dp)) {
+            Text(
+                "Базы памяти подключаются к проектам. Агент записывает туда факты сам, а вы можете добавлять и удалять их вручную.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (state.memoryBases.isEmpty()) {
+                EmptyState(
+                    icon = Icons.Default.Storage,
+                    title = "Памяти пока нет",
+                    text = "Создайте базу, чтобы агент помнил факты о вас и ваших проектах.",
+                    actionLabel = "Создать базу",
+                    onAction = { creating = true },
+                )
+            } else {
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(state.memoryBases, key = { it.id }) { b ->
+                        AppCard(onClick = { openId = b.id }) {
                             Text(b.name, style = MaterialTheme.typography.titleMedium)
-                            Text("Фактов: ${b.facts.size}", style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                (b.projectId?.let { id -> "Проект: " + state.projects.firstOrNull { it.id == id }?.name } ?: "Личная") +
+                                    " · Фактов: ${b.facts.size}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
             }
         }
         if (creating) {
-            NameDialog(
+            ScopedNameDialog(
                 title = "Новая база памяти",
-                onConfirm = {
-                    vm.upsertMemoryBase(MemoryBase(name = it))
+                projects = state.projects,
+                onConfirm = { name, projectId ->
+                    vm.upsertMemoryBase(MemoryBase(name = name, projectId = projectId))
                     creating = false
                 },
                 onDismiss = { creating = false },
@@ -119,21 +141,28 @@ private fun MemoryBaseDetail(vm: AppViewModel, base: MemoryBase, onBack: () -> U
                 },
             ) { Text("Добавить") }
         }
-        if (base.facts.isEmpty()) EmptyHint("Фактов пока нет")
-        LazyColumn(Modifier.weight(1f)) {
-            items(base.facts.reversed(), key = { it.id }) { f ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(f.text)
-                            Text(
-                                if (f.fromAgent) "записано агентом" else "добавлено вручную",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(onClick = { vm.deleteFact(base.id, f.id) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Удалить факт")
+        if (base.facts.isEmpty()) {
+            EmptyState(
+                icon = Icons.Default.Star,
+                title = "Фактов пока нет",
+                text = "Добавьте факт вручную или дождитесь, когда агент что-то запомнит.",
+            )
+        } else {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(base.facts.reversed(), key = { it.id }) { f ->
+                    AppCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(f.text, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    if (f.fromAgent) "Записано агентом" else "Добавлено вручную",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(onClick = { vm.deleteFact(base.id, f.id) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Удалить факт")
+                            }
                         }
                     }
                 }
@@ -157,23 +186,37 @@ fun SkillsScreen(vm: AppViewModel, state: AppState, onMenu: () -> Unit) {
             }
         },
     ) {
-        EmptyHint("Навык — сохранённая процедура, которую агент учитывает в ответах. Агент может создавать навыки сам.")
-        LazyColumn(Modifier.weight(1f)) {
-            items(state.skills, key = { it.id }) { s ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { editing = s }) {
-                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(s.name, style = MaterialTheme.typography.titleMedium)
-                            Text(s.description, style = MaterialTheme.typography.bodySmall)
-                            if (s.createdByAgent) {
+        Text(
+            "Навык — сохранённая процедура, которую агент учитывает в ответах. Агент может создавать навыки сам.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (state.skills.isEmpty()) {
+            EmptyState(
+                icon = Icons.Default.Build,
+                title = "Навыков пока нет",
+                text = "Опишите повторяющуюся задачу, и агент будет действовать по вашей инструкции.",
+                actionLabel = "Создать навык",
+                onAction = { editing = Skill(name = "", description = "", instructions = "") },
+            )
+        } else {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(state.skills, key = { it.id }) { s ->
+                    AppCard(onClick = { editing = s }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(s.name, style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "создан агентом",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    s.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                if (s.createdByAgent) {
+                                    StatusChip("Создан агентом")
+                                }
                             }
+                            Switch(checked = s.enabled, onCheckedChange = { vm.upsertSkill(s.copy(enabled = it)) })
                         }
-                        Switch(checked = s.enabled, onCheckedChange = { vm.upsertSkill(s.copy(enabled = it)) })
                     }
                 }
             }
@@ -213,7 +256,10 @@ private fun SkillEditor(
         onDismissRequest = onDismiss,
         title = { Text(if (exists) "Навык" else "Новый навык") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Название") }, singleLine = true)
                 OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Когда применять") })
                 OutlinedTextField(
@@ -257,15 +303,28 @@ fun ProjectsScreen(vm: AppViewModel, state: AppState, onMenu: () -> Unit, onOpen
                 IconButton(onClick = { creating = true }) { Icon(Icons.Default.Add, contentDescription = "Создать проект") }
             },
         ) {
-            EmptyHint("Проект — это отдельная рабочая папка агента, свои инструкции, база памяти и навыки.")
-            LazyColumn(Modifier.weight(1f)) {
-                items(state.projects, key = { it.id }) { p ->
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { openId = p.id }) {
-                        Column(Modifier.padding(12.dp)) {
+            Text(
+                "Проект — отдельная рабочая папка агента со своими инструкциями, памятью и навыками.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (state.projects.isEmpty()) {
+                EmptyState(
+                    icon = Icons.Default.Folder,
+                    title = "Проектов пока нет",
+                    text = "Создайте проект для отдельной задачи: у него будут свои инструкции и файлы.",
+                    actionLabel = "Создать проект",
+                    onAction = { creating = true },
+                )
+            } else {
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(state.projects, key = { it.id }) { p ->
+                        AppCard(onClick = { openId = p.id }) {
                             Text(p.name, style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "Базы памяти: ${p.memoryBaseIds.size} · Навыки: ${p.skillIds.size}",
                                 style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -293,6 +352,10 @@ fun ProjectsScreen(vm: AppViewModel, state: AppState, onMenu: () -> Unit, onOpen
                 vm.newChat(project.id)
                 onOpenChat()
             },
+            onPickChat = { chatId ->
+                vm.openChat(chatId)
+                onOpenChat()
+            },
         )
     }
 }
@@ -305,8 +368,10 @@ private fun ProjectEditor(
     onBack: () -> Unit,
     onMenu: () -> Unit,
     onOpenChat: () -> Unit,
+    onPickChat: (String) -> Unit,
 ) {
     var name by remember(project.id) { mutableStateOf(project.name) }
+    val projectChats = state.chats.filter { it.projectId == project.id }.sortedByDescending { it.updatedAt }
     var instructions by remember(project.id) { mutableStateOf(project.instructions) }
     var bases by remember(project.id) { mutableStateOf(project.memoryBaseIds) }
     var skills by remember(project.id) { mutableStateOf(project.skillIds) }
@@ -338,15 +403,34 @@ private fun ProjectEditor(
         )
 
         Text("Базы памяти", style = MaterialTheme.typography.titleSmall)
-        if (state.memoryBases.isEmpty()) EmptyHint("Баз памяти пока нет (раздел «Память»)")
+        if (state.memoryBases.isEmpty()) {
+            Text("Баз памяти пока нет (раздел «Память»)", style = MaterialTheme.typography.bodySmall)
+        }
         state.memoryBases.forEach { b ->
             CheckRow(b.name, b.id in bases) { on -> bases = if (on) bases + b.id else bases - b.id }
         }
 
         Text("Навыки", style = MaterialTheme.typography.titleSmall)
-        if (state.skills.isEmpty()) EmptyHint("Навыков пока нет (раздел «Навыки»)")
+        if (state.skills.isEmpty()) {
+            Text("Навыков пока нет (раздел «Навыки»)", style = MaterialTheme.typography.bodySmall)
+        }
         state.skills.forEach { s ->
             CheckRow(s.name, s.id in skills) { on -> skills = if (on) skills + s.id else skills - s.id }
+        }
+
+        Text("Чаты проекта", style = MaterialTheme.typography.titleSmall)
+        if (projectChats.isEmpty()) {
+            Text("Чатов в проекте пока нет", style = MaterialTheme.typography.bodySmall)
+        }
+        projectChats.forEach { chat ->
+            AppCard(onClick = { onPickChat(chat.id) }) {
+                Text(chat.title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                Text(
+                    "Сообщений: ${chat.messages.size}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -391,14 +475,34 @@ fun FilesScreen(vm: AppViewModel, onMenu: () -> Unit) {
             IconButton(onClick = { refresh++ }) { Icon(Icons.Default.Refresh, contentDescription = "Обновить") }
         },
     ) {
-        EmptyHint("Файлы, которые агент создаёт и редактирует. Хранятся в приватной папке приложения.")
-        if (files.isEmpty()) EmptyHint("Файлов пока нет")
-        LazyColumn(Modifier.weight(1f)) {
-            items(files, key = { it.path }) { f ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { viewing = f }) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(f.relativeTo(vm.workspaceRoot).path, style = MaterialTheme.typography.titleSmall)
-                        Text("${f.length()} байт", style = MaterialTheme.typography.bodySmall)
+        Text(
+            "Файлы, которые агент создаёт и редактирует. Хранятся в приватной папке приложения.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (files.isEmpty()) {
+            EmptyState(
+                icon = Icons.Default.InsertDriveFile,
+                title = "Файлов пока нет",
+                text = "Здесь появятся файлы, которые создаст агент. Нажмите «Обновить», когда он что-то создаст.",
+                actionLabel = "Обновить",
+                onAction = { refresh++ },
+            )
+        } else {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(files, key = { it.path }) { f ->
+                    AppCard(onClick = { viewing = f }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.InsertDriveFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.padding(start = 12.dp)) {
+                                Text(f.relativeTo(vm.workspaceRoot).path, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "${f.length()} байт",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -413,7 +517,7 @@ fun FilesScreen(vm: AppViewModel, onMenu: () -> Unit) {
                 Text(
                     runCatching { f.readText().take(20_000) }.getOrElse { "Не удалось прочитать файл" },
                     fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
                 )
             },
             confirmButton = { TextButton(onClick = { viewing = null }) { Text("Закрыть") } },

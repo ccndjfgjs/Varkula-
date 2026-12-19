@@ -1,6 +1,8 @@
 package com.varkula.app.ui
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -9,6 +11,7 @@ import com.varkula.app.agent.ApprovalRequest
 import com.varkula.app.agent.AgentRunner
 import com.varkula.app.agent.buildTools
 import com.varkula.app.data.Store
+import com.varkula.app.data.VarkulaDatabase
 import com.varkula.app.model.AppState
 import com.varkula.app.model.Attachment
 import com.varkula.app.model.Chat
@@ -23,6 +26,8 @@ import com.varkula.app.model.newId
 import com.varkula.app.net.LlmClient
 import com.varkula.app.util.encodeImage
 import com.varkula.app.voice.VoiceController
+import com.varkula.app.voice.NO_SPEECH
+import com.varkula.app.voice.VoicePhase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,7 +41,7 @@ private val TEXT_MIMES = setOf("application/json", "application/xml", "applicati
 /** Связывает UI, хранилище, агента и голос. */
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val store = Store(File(app.filesDir, "state.json"))
+    private val store = Store(VarkulaDatabase.create(app), File(app.filesDir, "state.json"))
     val state: StateFlow<AppState> = store.state
     val workspaceRoot = File(app.filesDir, "workspaces")
 
@@ -55,18 +60,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val pending: StateFlow<ApprovalRequest?> = runner.pending
     val currentChatId = MutableStateFlow<String?>(null)
     val voiceMode = MutableStateFlow(false)
+    val voicePhase = MutableStateFlow(VoicePhase.IDLE)
+    val voiceHeard = MutableStateFlow("")
+    /** Текст ответа, который озвучивается сейчас (нужен кнопке у сообщения, чтобы показать «стоп»). */
+    val speakingText = MutableStateFlow<String?>(null)
     val notice = MutableStateFlow<String?>(null)
 
     private val voice: VoiceController = VoiceController(
         context = app,
-        onText = { text -> sendMessage(text, emptyList()) },
-        onFail = { msg ->
-            voiceMode.value = false
-            notice.value = msg
+        onText = { text ->
+            voiceHeard.value = text
+            voicePhase.value = VoicePhase.THINKING
+            sendMessage(text, emptyList())
         },
+        onFail = { msg ->
+            if (voiceMode.value && msg.startsWith(NO_SPEECH)) {
+                // Тишина или неразборчиво: в голосовом режиме просто слушаем снова.
+                voice.listen()
+            } else {
+                notice.value = msg
+                endVoiceMode()
+            }
+        },
+        onNotice = { msg -> notice.value = msg },
         onSpeakDone = {
+            speakingText.value = null
             // После озвучивания ответа в голосовом режиме снова слушаем пользователя.
-            if (voiceMode.value) voice.listen()
+            if (voiceMode.value) {
+                voicePhase.value = VoicePhase.LISTENING
+                voice.listen()
+            }
         },
     )
 
@@ -83,21 +106,83 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         currentChatId.value = id
     }
 
+    /** Команда «Очистить контекст»: история остаётся, но модель видит только сообщения после этой точки. */
+    fun clearContext() {
+        val id = currentChatId.value ?: return
+        store.update { s ->
+            s.copy(chats = s.chats.map { c -> if (c.id == id) c.copy(contextFromIndex = c.messages.size) else c })
+        }
+    }
+
+    /** Подключает или отключает базу памяти только для текущего чата. */
+    fun toggleContextBase(baseId: String) {
+        val id = currentChatId.value ?: return
+        store.update { s ->
+            s.copy(chats = s.chats.map { c ->
+                if (c.id != id) c else {
+                    val on = baseId !in c.contextBaseIds
+                    c.copy(contextBaseIds = if (on) c.contextBaseIds + baseId else c.contextBaseIds - baseId)
+                }
+            })
+        }
+    }
+
+    /** Команда «Новый чат» внутри того же проекта, что и текущий чат. */
+    fun newChatInCurrentProject() {
+        val projectId = state.value.chats.firstOrNull { it.id == currentChatId.value }?.projectId
+        newChat(projectId)
+    }
+
+    /** Озвучивает один ответ ассистента выбранным движком (кнопка у сообщения). */
+    fun speakMessage(text: String) {
+        // Повторное нажатие на тот же ответ останавливает озвучку.
+        if (speakingText.value == text) {
+            stopSpeaking()
+            return
+        }
+        val s = state.value.settings
+        speakingText.value = text
+        voice.speak(text, s.ttsEngine, s.googleTtsKey)
+    }
+
+    fun stopSpeaking() {
+        speakingText.value = null
+        voice.stopSpeaking()
+    }
+
+    fun deleteChat(id: String) {
+        store.update { s -> s.copy(chats = s.chats.filterNot { it.id == id }) }
+        if (currentChatId.value == id) currentChatId.value = null
+    }
+
     fun sendMessage(text: String, uris: List<Uri>) {
         if (text.isBlank() && uris.isEmpty()) return
         if (runner.busy.value) {
             notice.value = "Дождитесь ответа агента"
+            if (voiceMode.value) voice.listen()
             return
         }
         val chatId = currentChatId.value ?: newChat()
         viewModelScope.launch {
             val (attachments, extraText) = withContext(Dispatchers.IO) { importAttachments(uris) }
             val full = listOf(text.trim(), extraText).filter { it.isNotBlank() }.joinToString("\n\n")
-            runner.send(chatId, full, attachments)
+            // «@имя» вызывает навык на это сообщение; имена сравниваются без учёта регистра.
+            val invoked = state.value.skills
+                .filter { it.enabled && text.contains("@${it.name}", ignoreCase = true) }
+                .map { it.id }
+            runner.send(chatId, full, attachments, invoked)
 
             if (voiceMode.value) {
+                val settings = state.value.settings
                 val reply = lastAssistantText(chatId)
-                if (state.value.settings.voiceReplies && reply.isNotBlank()) voice.speak(reply) else voice.listen()
+                if (settings.voiceReplies && reply.isNotBlank()) {
+                    voicePhase.value = VoicePhase.SPEAKING
+                    speakingText.value = reply
+                    voice.speak(reply, settings.ttsEngine, settings.googleTtsKey)
+                } else {
+                    voicePhase.value = VoicePhase.LISTENING
+                    voice.listen()
+                }
             }
         }
     }
@@ -127,10 +212,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val content = cr.openInputStream(uri)?.bufferedReader()?.use { it.readText().take(100_000) }.orEmpty()
                     texts += "[Файл: $name]\n$content"
                 }
+                mime.startsWith("video/") -> {
+                    // Модели передаём кадр из ролика: полное видео большинство API не принимает.
+                    extractVideoFrame(uri)?.let { atts += it }
+                    texts += "[Видео $name: передан кадр на 1-й секунде, полный ролик не отправляется]"
+                }
                 else -> texts += "[Файл $name ($mime) пока не поддерживается]"
             }
         }
         return atts to texts.joinToString("\n\n")
+    }
+
+    private fun extractVideoFrame(uri: Uri): Attachment? {
+        val app = getApplication<Application>()
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(app, uri)
+            val bitmap = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime()
+                ?: return null
+            val dest = File(app.filesDir, "attachments/${newId()}.jpg")
+            dest.parentFile?.mkdirs()
+            dest.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            Attachment(dest.path, "image/jpeg")
+        } catch (e: Exception) {
+            null
+        } finally {
+            retriever.release()
+        }
     }
 
     fun approve(yes: Boolean) = runner.resolve(yes)
@@ -145,8 +254,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun listenOnce() = voice.listen()
 
     fun setVoiceMode(on: Boolean) {
-        voiceMode.value = on
-        if (on) voice.listen() else voice.stop()
+        if (on) {
+            voiceMode.value = true
+            voicePhase.value = VoicePhase.LISTENING
+            voice.listen()
+        } else {
+            endVoiceMode()
+        }
+    }
+
+    /** Выключает голосовой режим и останавливает запись и озвучку. */
+    private fun endVoiceMode() {
+        voiceMode.value = false
+        voicePhase.value = VoicePhase.IDLE
+        voice.stop()
+    }
+
+    /** Пауза: остановить речь, но оставить режим открытым. */
+    fun toggleMicPause() {
+        if (voiceMode.value) {
+            voice.stopSpeaking()
+            voice.listen()
+            voicePhase.value = VoicePhase.LISTENING
+        }
     }
 
     // ----- Настройки -----

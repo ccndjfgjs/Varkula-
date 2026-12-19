@@ -2,38 +2,69 @@ package com.varkula.app.voice
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.varkula.app.model.TtsEngine
+import java.io.File
 import java.util.Locale
 
+/** Начало сообщения об отсутствии распознанной речи; по нему голосовой режим перезапускает прослушивание. */
+const val NO_SPEECH = "Речь не распознана"
+
+/** Фаза голосового режима — показывается в оверлее. */
+enum class VoicePhase { IDLE, LISTENING, THINKING, SPEAKING }
+
 /**
- * Голосовой ввод (SpeechRecognizer) и озвучивание ответов (TextToSpeech).
- * Колбэки вызываются в главном потоке (распознавание) или в потоке TTS (окончание речи).
+ * Голосовой ввод (SpeechRecognizer) и озвучивание ответов.
+ * Озвучка: системный TextToSpeech либо облачный Google Cloud TTS (с откатом на системный при ошибке).
+ * Каждый запуск озвучки получает номер поколения; остановка увеличивает его, и устаревшие
+ * колбэки и ответы облака просто игнорируются. Все колбэки вызываются в главном потоке.
  */
 class VoiceController(
     private val context: Context,
     private val onText: (String) -> Unit,
     private val onFail: (String) -> Unit,
+    private val onNotice: (String) -> Unit,
     private val onSpeakDone: () -> Unit,
 ) {
+    private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var player: MediaPlayer? = null
+
+    /** Текущее поколение озвучки. Увеличивается при каждой новой озвучке и при остановке. */
+    private var generation = 0
 
     init {
         tts = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
+                ttsReady = true
                 tts?.language = Locale.getDefault()
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {}
-                    override fun onDone(utteranceId: String?) = onSpeakDone()
-                    override fun onError(utteranceId: String?) = onSpeakDone()
+                    override fun onDone(utteranceId: String?) = finishIfCurrent(utteranceId)
+                    override fun onError(utteranceId: String?) = finishIfCurrent(utteranceId)
                 })
             }
         }
+    }
+
+    /** Сообщает о конце речи, только если это актуальная озвучка (не остановленная и не устаревшая). */
+    private fun finishIfCurrent(utteranceId: String?) {
+        if (utteranceId == "varkula-$generation") main.post { onSpeakDone() }
+    }
+
+    private fun finishGen(gen: Int) {
+        if (gen == generation) main.post { onSpeakDone() }
     }
 
     fun listen() {
@@ -41,7 +72,7 @@ class VoiceController(
             onFail("Распознавание речи недоступно на этом устройстве")
             return
         }
-        tts?.stop()
+        stopSpeaking()
         val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(context).also {
             it.setRecognitionListener(listener)
             recognizer = it
@@ -59,21 +90,87 @@ class VoiceController(
         recognizer?.stopListening()
     }
 
-    fun speak(text: String) {
+    /** Озвучивает текст выбранным движком. onSpeakDone вызывается по окончании (или сразу, если озвучка недоступна). */
+    fun speak(text: String, engine: TtsEngine, apiKey: String) {
         // Убираем разметку Markdown, чтобы синтезатор не читал символы.
         val clean = text.replace(Regex("[*_#`>]"), "").trim()
-        if (clean.isEmpty()) return
-        tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "varkula-reply")
+        stopSpeaking()
+        val gen = generation
+        if (clean.isEmpty()) {
+            finishGen(gen)
+            return
+        }
+        if (engine == TtsEngine.GOOGLE_CLOUD && apiKey.isNotBlank()) {
+            Thread {
+                val result = runCatching { CloudTts.synthesize(clean, apiKey) }
+                main.post {
+                    // Остановку во время запроса уважаем: устаревший ответ не проигрываем.
+                    if (gen != generation) return@post
+                    result.onSuccess { playMp3(it, gen) }
+                        .onFailure {
+                            onNotice("Google TTS недоступен, озвучиваю системным голосом")
+                            speakDevice(clean, gen)
+                        }
+                }
+            }.start()
+        } else {
+            speakDevice(clean, gen)
+        }
+    }
+
+    private fun speakDevice(clean: String, gen: Int) {
+        if (!ttsReady) {
+            finishGen(gen)
+            return
+        }
+        val result = tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "varkula-$gen")
+        if (result == TextToSpeech.ERROR) finishGen(gen)
+    }
+
+    private fun playMp3(bytes: ByteArray, gen: Int) {
+        try {
+            val file = File(context.cacheDir, "reply.mp3")
+            file.writeBytes(bytes)
+            player?.release()
+            player = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                setDataSource(file.path)
+                setOnCompletionListener { finishGen(gen) }
+                setOnErrorListener { _, _, _ -> finishGen(gen); true }
+                prepare()
+                start()
+            }
+        } catch (e: Exception) {
+            finishGen(gen)
+        }
+    }
+
+    /** Останавливает озвучку (системную и облачную), включая запрос, который ещё в пути. Распознавание не трогает. */
+    fun stopSpeaking() {
+        generation++
+        tts?.stop()
+        player?.let {
+            runCatching { it.stop() }
+            it.release()
+        }
+        player = null
     }
 
     fun stop() {
         recognizer?.cancel()
-        tts?.stop()
+        stopSpeaking()
     }
 
     fun release() {
         recognizer?.destroy()
         recognizer = null
+        player?.release()
+        player = null
         tts?.shutdown()
         tts = null
     }
@@ -90,7 +187,7 @@ class VoiceController(
         override fun onError(error: Int) {
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                    onFail("Речь не распознана, попробуйте ещё раз")
+                    onFail("$NO_SPEECH, попробуйте ещё раз")
                 else -> onFail("Ошибка распознавания речи (код $error)")
             }
         }

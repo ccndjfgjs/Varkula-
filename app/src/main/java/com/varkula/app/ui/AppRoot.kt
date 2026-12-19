@@ -17,6 +17,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
@@ -64,6 +74,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
     val state by vm.state.collectAsState()
     val currentChatId by vm.currentChatId.collectAsState()
     var screen by rememberSaveable { mutableStateOf(Screen.CHAT) }
+    var newChatOpen by rememberSaveable { mutableStateOf(false) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
@@ -80,6 +91,17 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
         if (drawer.isOpen) scope.launch { drawer.close() } else screen = Screen.CHAT
     }
 
+    if (newChatOpen) {
+        NewChatDialog(
+            projects = state.projects,
+            onPick = { projectId ->
+                newChatOpen = false
+                vm.newChat(projectId)
+                go(Screen.CHAT)
+            },
+            onDismiss = { newChatOpen = false },
+        )
+    }
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
@@ -94,14 +116,23 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                         label = { Text("Новый чат") },
                         icon = { Icon(Icons.Default.Add, contentDescription = null) },
                         selected = false,
-                        onClick = {
-                            vm.newChat()
-                            go(Screen.CHAT)
-                        },
+                        onClick = { newChatOpen = true },
                         modifier = Modifier.padding(horizontal = 12.dp),
                     )
                     LazyColumn(Modifier.weight(1f)) {
-                        items(state.chats.sortedByDescending { it.updatedAt }, key = { it.id }) { chat ->
+                        item {
+                            Text(
+                                "ЧАТЫ",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 28.dp, top = 8.dp),
+                            )
+                        }
+                        // В список «Чаты» попадают только обычные чаты; чаты проектов — внутри проекта.
+                        items(
+                            state.chats.filter { it.projectId == null }.sortedByDescending { it.updatedAt },
+                            key = { it.id },
+                        ) { chat ->
                             NavigationDrawerItem(
                                 label = { Text(chat.title, maxLines = 1) },
                                 selected = chat.id == currentChatId && screen == Screen.CHAT,
@@ -109,18 +140,25 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                                     vm.openChat(chat.id)
                                     go(Screen.CHAT)
                                 },
+                                badge = {
+                                    IconButton(onClick = { vm.deleteChat(chat.id) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Удалить чат")
+                                    }
+                                },
                                 modifier = Modifier.padding(horizontal = 12.dp),
                             )
                         }
-                    }
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    Screen.entries.filter { it != Screen.CHAT }.forEach { s ->
-                        NavigationDrawerItem(
-                            label = { Text(s.title) },
-                            selected = screen == s,
-                            onClick = { go(s) },
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                        )
+                        item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
+                        item { DrawerGroupTitle("РАБОЧЕЕ ПРОСТРАНСТВО") }
+                        items(listOf(Screen.PROJECTS, Screen.MEMORY, Screen.SKILLS, Screen.FILES)) { s ->
+                            DrawerSection(s, screen) { go(s) }
+                        }
+                        item { DrawerGroupTitle("ПОДКЛЮЧЕНИЯ") }
+                        items(listOf(Screen.PROVIDERS, Screen.PERMISSIONS)) { s ->
+                            DrawerSection(s, screen) { go(s) }
+                        }
+                        item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
+                        item { DrawerSection(Screen.SETTINGS, screen) { go(Screen.SETTINGS) } }
                     }
                 }
             }
@@ -137,6 +175,38 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
             Screen.SETTINGS -> SettingsScreen(vm, state, onMenu = ::openMenu)
         }
     }
+}
+
+@Composable
+private fun DrawerGroupTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 28.dp, top = 12.dp, bottom = 4.dp),
+    )
+}
+
+private fun screenIcon(s: Screen): ImageVector = when (s) {
+    Screen.CHAT -> Icons.Default.Chat
+    Screen.PROJECTS -> Icons.Default.Folder
+    Screen.MEMORY -> Icons.Default.Storage
+    Screen.SKILLS -> Icons.Default.Build
+    Screen.PROVIDERS -> Icons.Default.Hub
+    Screen.FILES -> Icons.Default.InsertDriveFile
+    Screen.PERMISSIONS -> Icons.Default.Lock
+    Screen.SETTINGS -> Icons.Default.Settings
+}
+
+@Composable
+private fun DrawerSection(s: Screen, current: Screen, onClick: () -> Unit) {
+    NavigationDrawerItem(
+        label = { Text(s.title) },
+        icon = { Icon(screenIcon(s), contentDescription = null) },
+        selected = current == s,
+        onClick = onClick,
+        modifier = Modifier.padding(horizontal = 12.dp),
+    )
 }
 
 /** Общий каркас для экранов, кроме чата: заголовок, кнопка меню и отступы. */

@@ -4,6 +4,7 @@ import com.varkula.app.data.Store
 import com.varkula.app.model.AppState
 import com.varkula.app.model.Attachment
 import com.varkula.app.model.AutonomyMode
+import com.varkula.app.model.Chat
 import com.varkula.app.model.ChatMessage
 import com.varkula.app.model.Project
 import com.varkula.app.model.Role
@@ -51,8 +52,8 @@ class AgentRunner(
         pending.value?.reply?.complete(approved)
     }
 
-    suspend fun send(chatId: String, text: String, attachments: List<Attachment>) {
-        append(chatId, ChatMessage(role = Role.USER, text = text, attachments = attachments))
+    suspend fun send(chatId: String, text: String, attachments: List<Attachment>, skillIds: List<String> = emptyList()) {
+        append(chatId, ChatMessage(role = Role.USER, text = text, attachments = attachments, skillIds = skillIds))
         store.update { s ->
             s.copy(chats = s.chats.map { c ->
                 if (c.id == chatId && c.title == "Новый чат") {
@@ -74,8 +75,8 @@ class AgentRunner(
 
                 val reply = llm.complete(
                     p = provider,
-                    system = systemPrompt(s, project),
-                    messages = chat.messages,
+                    system = systemPrompt(s, project, chat),
+                    messages = chat.messages.drop(chat.contextFromIndex.coerceAtMost(chat.messages.size)),
                     tools = tools.map { it.spec },
                     reasoning = s.settings.reasoning,
                 )
@@ -143,7 +144,7 @@ class AgentRunner(
         })
     }
 
-    private fun systemPrompt(s: AppState, project: Project?): String = buildString {
+    private fun systemPrompt(s: AppState, project: Project?, chat: Chat): String = buildString {
         appendLine("Ты — агент в приложении Varkula на Android. Отвечай на языке пользователя, кратко и по делу.")
         appendLine("Сегодня: ${LocalDate.now()}.")
         appendLine("Режим работы: ${s.settings.autonomy.label} — ${s.settings.autonomy.description}.")
@@ -165,7 +166,18 @@ class AgentRunner(
             appendLine("Доступные навыки:")
             skills.forEach { appendLine("- ${it.name}: ${it.description}\n  ${it.instructions}") }
         }
-        val bases = s.memoryBases.filter { project == null || it.id in project.memoryBaseIds }
+        // Навыки, вызванные через «@» в последнем сообщении пользователя, действуют на этот ход.
+        val invoked = (chat.messages.lastOrNull { it.role == Role.USER }?.skillIds).orEmpty()
+            .mapNotNull { id -> s.skills.firstOrNull { it.id == id } }
+        if (invoked.isNotEmpty()) {
+            appendLine()
+            appendLine("Пользователь явно вызвал навыки для этого сообщения:")
+            invoked.forEach { appendLine("- ${it.name}:\n  ${it.instructions}") }
+        }
+        // Личные базы доступны всегда; базы проекта — внутри проекта; остальные — только если подключены к чату.
+        val bases = s.memoryBases.filter {
+            it.projectId == null || it.id in (project?.memoryBaseIds).orEmpty() || it.id in chat.contextBaseIds
+        }
         if (bases.isNotEmpty()) {
             appendLine()
             appendLine("Память:")
