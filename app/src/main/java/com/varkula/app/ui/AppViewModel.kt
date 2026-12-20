@@ -174,7 +174,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val (imported, extraText) = withContext(Dispatchers.IO) { importAttachments(uris) }
             // Демонстрация экрана: к сообщению прикладывается последний кадр экрана.
             val shot = if (ScreenShare.active.value) {
-                withContext(Dispatchers.IO) { ScreenShare.captureTo(File(app.filesDir, "attachments/${newId()}.jpg")) }
+                withContext(Dispatchers.IO) { ScreenShare.captureTo(File(getApplication<Application>().filesDir, "attachments/${newId()}.jpg")) }
             } else {
                 null
             }
