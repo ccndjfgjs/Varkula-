@@ -60,7 +60,8 @@ class AgentRunner(
         pending.value?.reply?.complete(approved)
     }
 
-    suspend fun send(chatId: String, text: String, attachments: List<Attachment>, skillIds: List<String> = emptyList()) {
+    /** Отправляет сообщение и возвращает текст финального ответа этого хода; null, если ответа нет из-за ошибки. */
+    suspend fun send(chatId: String, text: String, attachments: List<Attachment>, skillIds: List<String> = emptyList()): String? {
         append(chatId, ChatMessage(role = Role.USER, text = text, attachments = attachments, skillIds = skillIds))
         store.update { s ->
             s.copy(chats = s.chats.map { c ->
@@ -71,12 +72,13 @@ class AgentRunner(
         }
 
         busy.value = true
+        var answer: String? = null
         try {
             var step = 0
             while (step < MAX_STEPS) {
                 step++
                 val s = store.state.value
-                val chat = s.chats.firstOrNull { it.id == chatId } ?: return
+                val chat = s.chats.firstOrNull { it.id == chatId } ?: return null
                 val project = s.projects.firstOrNull { it.id == chat.projectId }
                 val provider = s.providers.firstOrNull { it.id == s.settings.activeProviderId }
                     ?: throw IllegalStateException("Не выбран провайдер API. Добавьте его в разделе «Провайдеры API».")
@@ -120,16 +122,21 @@ class AgentRunner(
                     null
                 }
                 replaceMessage(chatId, streamId, final)
-                if (reply.toolCalls.isEmpty()) break
+                if (reply.toolCalls.isEmpty()) {
+                    answer = reply.text
+                    break
+                }
                 for (call in reply.toolCalls) {
                     append(chatId, runTool(call, s.settings.autonomy, project, s.settings.generalFolderUri, chat.contextBaseIds))
                 }
             }
         } catch (e: Exception) {
+            answer = null
             append(chatId, ChatMessage(role = Role.ASSISTANT, text = e.message ?: "Неизвестная ошибка", isError = true))
         } finally {
             busy.value = false
         }
+        return answer
     }
 
     private suspend fun runTool(
@@ -206,6 +213,10 @@ class AgentRunner(
             "У тебя есть инструменты для файлов, памяти, навыков и браузера. " +
                 "Записывай в память устойчивые факты о пользователе и проекте (memory_add). " +
                 "Создавай навык (skill_create), когда одна и та же процедура повторяется."
+        )
+        appendLine(
+            "Если пользователь просит открыть сайт, посмотреть страницу или что-то нажать — вызови browser_open, затем browser_read; " +
+                "не отвечай по памяти. Для свежих сведений сначала вызови web_search, затем web_fetch нужной страницы."
         )
         project?.let { p ->
             if (p.instructions.isNotBlank()) {

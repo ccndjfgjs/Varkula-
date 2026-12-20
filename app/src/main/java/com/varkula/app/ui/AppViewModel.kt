@@ -185,11 +185,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val invoked = state.value.skills
                 .filter { it.enabled && text.contains("@${it.name}", ignoreCase = true) }
                 .map { it.id }
-            runner.send(chatId, full, attachments, invoked)
+            val answer = runner.send(chatId, full, attachments, invoked)
 
             if (voiceMode.value) {
                 val settings = state.value.settings
-                val reply = lastAssistantText(chatId)
+                // Озвучиваем только ответ на это сообщение; при ошибке не читаем старый ответ.
+                val reply = answer.orEmpty()
                 if (settings.voiceReplies && reply.isNotBlank()) {
                     voicePhase.value = VoicePhase.SPEAKING
                     speakingText.value = reply
@@ -202,10 +203,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun lastAssistantText(chatId: String): String =
-        state.value.chats.firstOrNull { it.id == chatId }
-            ?.messages?.lastOrNull { it.role == Role.ASSISTANT && !it.isError }
-            ?.text.orEmpty()
 
     /** Изображения копируются в приватную папку; текстовые файлы вставляются в сообщение. */
     private fun importAttachments(uris: List<Uri>): Pair<List<Attachment>, String> {
