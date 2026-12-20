@@ -212,6 +212,15 @@ fun buildTools(): List<Tool> = listOf(
     },
 
     tool(
+        "web_search", "Поиск в интернете: вернуть найденные страницы с адресами и выдержками.", Risk.READ,
+        schema(Triple("query", "string", "Поисковый запрос"), required = listOf("query")),
+    ) { a, c ->
+        val q = a.str("query").trim()
+        require(q.isNotEmpty()) { "Пустой поисковый запрос" }
+        withContext(Dispatchers.IO) { searchWeb(c.http, q) }
+    },
+
+    tool(
         "open_url", "Открыть ссылку в браузере устройства.", Risk.WRITE,
         schema(Triple("url", "string", "Адрес http или https"), required = listOf("url")),
     ) { a, c ->

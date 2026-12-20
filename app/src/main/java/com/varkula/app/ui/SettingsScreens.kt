@@ -2,6 +2,7 @@
 
 package com.varkula.app.ui
 
+import androidx.documentfile.provider.DocumentFile
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -378,6 +379,7 @@ private fun openAppSettings(ctx: android.content.Context) {
 @Composable
 fun SettingsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null) {
     ScreenScaffold("Настройки", onMenu, scroll = true) {
+        GeneralFolderCard(vm, state)
         AppCard {
             Text("Режим автономии", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -470,6 +472,36 @@ fun SettingsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = nu
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+/** Папка на устройстве для чатов без проекта: агент пишет туда через системный выбор папок. */
+@Composable
+private fun GeneralFolderCard(vm: AppViewModel, state: AppState) {
+    val ctx = LocalContext.current
+    val folder = state.settings.generalFolderUri
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            ctx.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+            vm.updateSettings { it.copy(generalFolderUri = uri.toString()) }
+        }
+    }
+    AppCard {
+        Text("Папка для чатов без проекта", style = MaterialTheme.typography.titleMedium)
+        Text(
+            folder?.let { DocumentFile.fromTreeUri(ctx, Uri.parse(it))?.name }
+                ?: "Не выбрана: файлы агента лежат во внутренней папке приложения.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { picker.launch(null) }) { Text(if (folder == null) "Выбрать папку" else "Сменить") }
+            if (folder != null) {
+                TextButton(onClick = { vm.updateSettings { it.copy(generalFolderUri = null) } }) { Text("Сбросить") }
             }
         }
     }

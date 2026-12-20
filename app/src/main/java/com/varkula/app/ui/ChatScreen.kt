@@ -2,6 +2,9 @@
 
 package com.varkula.app.ui
 
+import java.io.File
+import com.varkula.app.model.newId
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.foundation.background
@@ -120,6 +123,20 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) vm.listenOnce()
     }
+    // Фото с камеры: пишем в файл приложения и отдаём камере через FileProvider.
+    var pendingCamera by remember { mutableStateOf<Uri?>(null) }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val taken = pendingCamera
+        if (ok && taken != null) uris = uris + taken
+        pendingCamera = null
+    }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) {
+            val target = newCameraUri(ctx)
+            pendingCamera = target
+            takePhoto.launch(target)
+        }
+    }
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) vm.setVoiceMode(true)
     }
@@ -221,6 +238,20 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                                 onClick = {
                                     attachMenu = false
                                     pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Снять фото") },
+                                leadingIcon = { Icon(Icons.Default.CameraAlt, contentDescription = null) },
+                                onClick = {
+                                    attachMenu = false
+                                    if (ctx.has(Manifest.permission.CAMERA)) {
+                                        val target = newCameraUri(ctx)
+                                        pendingCamera = target
+                                        takePhoto.launch(target)
+                                    } else {
+                                        cameraPermission.launch(Manifest.permission.CAMERA)
+                                    }
                                 },
                             )
                             DropdownMenuItem(
@@ -557,4 +588,11 @@ private fun ContextDivider() {
         )
         HorizontalDivider(Modifier.weight(1f))
     }
+}
+
+/** Новый временный файл для фото с камеры и его URI через FileProvider. */
+private fun newCameraUri(context: android.content.Context): Uri {
+    val file = File(context.cacheDir, "camera/${newId()}.jpg")
+    file.parentFile?.mkdirs()
+    return androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 }
