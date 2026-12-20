@@ -1,0 +1,67 @@
+name: Release
+
+# Релиз выпускается тегом вида v0.2.0 (после того как описание добавлено в CHANGELOG.md).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android platform and build tools
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(ls -d $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager | head -n 1)"; fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "Не задан секрет RELEASE_KEYSTORE_B64"; exit 1; fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/varkula-release.p12"
+          echo "VARKULA_KEYSTORE_PATH=$RUNNER_TEMP/varkula-release.p12" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
+        env:
+          VARKULA_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          VARKULA_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          VARKULA_KEY_ALIAS: varkula
+        run: |
+          set -o pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          export VARKULA_VERSION_NAME="$VERSION"
+          export VARKULA_VERSION_CODE="$GITHUB_RUN_NUMBER"
+          gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon --stacktrace --console=plain 2>&1 | tee build.log
+          cp app/build/outputs/apk/release/app-release.apk varkula-release.apk
+
+      - name: Take release notes from CHANGELOG.md
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v v="$VERSION" '
+            /^## /  { on = ($0 == "## " v) ; next }
+            on      { print }
+          ' CHANGELOG.md | sed '/./,$!d' > notes.md
+          if [ ! -s notes.md ]; then echo "В CHANGELOG.md нет раздела «## $VERSION»"; exit 1; fi
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" varkula-release.apk --title "Varkula ${GITHUB_REF_NAME#v}" --notes-file notes.md

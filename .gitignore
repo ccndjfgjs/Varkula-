@@ -16,3 +16,5 @@ captures/
 *.jks
 *.keystore
 secrets.properties
+signing/
+*.p12

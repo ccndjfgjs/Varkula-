@@ -2,4 +2,6 @@
 <paths>
     <!-- Фото с камеры для чата: временная папка приложения -->
     <cache-path name="camera" path="camera/" />
+    <!-- Скачанный APK обновления -->
+    <cache-path name="update" path="update/" />
 </paths>

@@ -6,6 +6,10 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// Версия задаётся при выпуске релиза (см. .github/workflows/release.yml); локально — значения по умолчанию.
+val releaseVersionName: String = System.getenv("VARKULA_VERSION_NAME") ?: "0.1.0"
+val releaseVersionCode: Int = System.getenv("VARKULA_VERSION_CODE")?.toIntOrNull() ?: 1
+
 android {
     namespace = "com.varkula.app"
     compileSdk = 35
@@ -14,12 +18,39 @@ android {
         applicationId = "com.varkula.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = releaseVersionCode
+        versionName = releaseVersionName
+    }
+
+    // Постоянный ключ подписи: обновления ставятся поверх установленной версии только с тем же ключом.
+    // Файл восстанавливается из секрета RELEASE_KEYSTORE_B64 в CI; без него релиз подписывается отладочным ключом.
+    signingConfigs {
+        create("release") {
+            val path = System.getenv("VARKULA_KEYSTORE_PATH")
+            if (path != null) {
+                storeFile = file(path)
+                storeType = "pkcs12"
+                storePassword = System.getenv("VARKULA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("VARKULA_KEY_ALIAS") ?: "varkula"
+                keyPassword = System.getenv("VARKULA_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (System.getenv("VARKULA_KEYSTORE_PATH") != null) {
+                signingConfig = signingConfigs.getByName("release")
+            } else {
+                signingConfig = signingConfigs.getByName("debug")
+            }
+            isMinifyEnabled = false
+        }
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {

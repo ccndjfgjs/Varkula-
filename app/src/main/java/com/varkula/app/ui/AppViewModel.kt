@@ -25,7 +25,14 @@ import com.varkula.app.model.Role
 import com.varkula.app.model.Settings
 import com.varkula.app.model.Skill
 import com.varkula.app.model.newId
+import com.varkula.app.BuildConfig
 import com.varkula.app.net.LlmClient
+import com.varkula.app.net.ReleaseInfo
+import com.varkula.app.net.downloadApk
+import com.varkula.app.net.fetchLatestRelease
+import com.varkula.app.net.installIntent
+import com.varkula.app.net.isNewerVersion
+import com.varkula.app.net.unknownSourcesIntent
 import com.varkula.app.util.encodeImage
 import com.varkula.app.voice.VoiceController
 import com.varkula.app.voice.NO_SPEECH
@@ -72,6 +79,62 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Текст ответа, который озвучивается сейчас (нужен кнопке у сообщения, чтобы показать «стоп»). */
     val speakingText = MutableStateFlow<String?>(null)
     val notice = MutableStateFlow<String?>(null)
+
+    /** Найденная новая версия приложения; диалог показывается, пока пользователь не решил. */
+    val availableUpdate = MutableStateFlow<ReleaseInfo?>(null)
+    /** Статус ручной проверки и загрузки обновления для экрана настроек. */
+    val updateStatus = MutableStateFlow<String?>(null)
+
+    init {
+        checkForUpdates(manual = false)
+    }
+
+    fun checkForUpdates(manual: Boolean) {
+        viewModelScope.launch {
+            if (manual) updateStatus.value = "Проверяю обновления…"
+            try {
+                val release = fetchLatestRelease()
+                val current = BuildConfig.VERSION_NAME
+                if (release != null && isNewerVersion(release.version, current)) {
+                    availableUpdate.value = release
+                    updateStatus.value = null
+                } else if (manual) {
+                    updateStatus.value = if (release == null) {
+                        "Опубликованных релизов пока нет"
+                    } else {
+                        "Установлена последняя версия ($current)"
+                    }
+                }
+            } catch (e: Exception) {
+                if (manual) updateStatus.value = e.message ?: "Не удалось проверить обновления"
+            }
+        }
+    }
+
+    fun dismissUpdate() {
+        availableUpdate.value = null
+    }
+
+    /** Скачивает APK и открывает системный установщик. Без разрешения на установку сначала ведёт в настройки. */
+    fun installUpdate(release: ReleaseInfo) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            try {
+                updateStatus.value = "Скачиваю обновление ${release.version}…"
+                val apk = downloadApk(app, release)
+                updateStatus.value = null
+                if (!app.packageManager.canRequestPackageInstalls()) {
+                    notice.value = "Разрешите установку для Varkula и нажмите «Обновить» ещё раз"
+                    app.startActivity(unknownSourcesIntent(app))
+                    return@launch
+                }
+                availableUpdate.value = null
+                app.startActivity(installIntent(app, apk))
+            } catch (e: Exception) {
+                updateStatus.value = e.message ?: "Не удалось скачать обновление"
+            }
+        }
+    }
 
     private val voice: VoiceController = VoiceController(
         context = app,
