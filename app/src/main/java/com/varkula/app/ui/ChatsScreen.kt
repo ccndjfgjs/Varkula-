@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -37,6 +38,7 @@ import com.varkula.app.model.Chat
 @Composable
 fun ChatsScreen(
     state: AppState,
+    onOpenDrawer: () -> Unit,
     onOpenChat: (String) -> Unit,
     onDeleteChat: (String) -> Unit,
     onOpenProjects: () -> Unit,
@@ -44,7 +46,14 @@ fun ChatsScreen(
 ) {
     val standalone = state.chats.filter { it.projectId == null }.sortedByDescending { it.updatedAt }
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Varkula") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Varkula") },
+                navigationIcon = {
+                    IconButton(onClick = onOpenDrawer) { Icon(Icons.Default.Menu, contentDescription = "Меню") }
+                },
+            )
+        },
         floatingActionButton = {
             FloatingActionButton(onClick = onNewChat) {
                 Icon(Icons.Default.Add, contentDescription = "Новый чат")

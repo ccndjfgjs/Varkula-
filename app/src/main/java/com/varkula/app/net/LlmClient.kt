@@ -56,6 +56,14 @@ fun parseJsonObject(s: String): JsonObject =
  *
  * [encodeImage] возвращает base64 JPEG для изображения вложения.
  */
+/** Сколько последних картинок отправляем в одном запросе: полная история с фото и кадрами экрана превышает лимиты API (HTTP 400). */
+internal const val MAX_IMAGES_PER_REQUEST = 6
+
+/** Пути картинок, которые войдут в запрос: самые свежие [MAX_IMAGES_PER_REQUEST] из истории. */
+internal fun imagesToSend(msgs: List<ChatMessage>): Set<String> =
+    msgs.flatMap { m -> m.attachments.filter { it.mime.startsWith("image/") }.map { it.path } }
+        .takeLast(MAX_IMAGES_PER_REQUEST).toSet()
+
 class LlmClient(private val encodeImage: (Attachment) -> String) {
 
     private val http = OkHttpClient.Builder()
@@ -104,6 +112,7 @@ class LlmClient(private val encodeImage: (Attachment) -> String) {
         reasoning: ReasoningLevel,
         onDelta: (String) -> Unit,
     ): LlmReply {
+        val sendImages = imagesToSend(msgs)
         val messages = buildJsonArray {
             add(buildJsonObject {
                 put("role", "system")
@@ -113,7 +122,7 @@ class LlmClient(private val encodeImage: (Attachment) -> String) {
                 when (m.role) {
                     Role.USER -> add(buildJsonObject {
                         put("role", "user")
-                        val images = m.attachments.filter { it.mime.startsWith("image/") }
+                        val images = m.attachments.filter { it.mime.startsWith("image/") && it.path in sendImages }
                         if (images.isEmpty()) {
                             put("content", m.text)
                         } else {
@@ -205,13 +214,14 @@ class LlmClient(private val encodeImage: (Attachment) -> String) {
             ReasoningLevel.HIGH -> 12000
         }
 
+        val sendImages = imagesToSend(msgs)
         // Anthropic ожидает чередование ролей; результаты инструментов группируем в одно сообщение user.
         val turns = mutableListOf<Pair<String, MutableList<JsonElement>>>()
         for (m in msgs) {
             val blocks = mutableListOf<JsonElement>()
             when (m.role) {
                 Role.USER -> {
-                    for (img in m.attachments.filter { it.mime.startsWith("image/") }) {
+                    for (img in m.attachments.filter { it.mime.startsWith("image/") && it.path in sendImages }) {
                         blocks += buildJsonObject {
                             put("type", "image")
                             putJsonObject("source") {

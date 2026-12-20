@@ -120,9 +120,6 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
     val pickDocs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked ->
         uris = uris + picked
     }
-    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) vm.listenOnce()
-    }
     // Фото с камеры: пишем в файл приложения и отдаём камере через FileProvider.
     var pendingCamera by remember { mutableStateOf<Uri?>(null) }
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -269,6 +266,18 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                                     if (shareOn) ScreenShare.stop(ctx) else ScreenShare.start(ctx)
                                 },
                             )
+                            DropdownMenuItem(
+                                text = { Text(if (voiceMode) "Завершить звонок" else "Звонок (голосовой режим)") },
+                                leadingIcon = { Icon(Icons.Default.Mic, contentDescription = null) },
+                                onClick = {
+                                    attachMenu = false
+                                    when {
+                                        voiceMode -> vm.setVoiceMode(false)
+                                        ctx.has(Manifest.permission.RECORD_AUDIO) -> vm.setVoiceMode(true)
+                                        else -> voiceLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                },
+                            )
                             HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text("Очистить контекст") },
@@ -296,12 +305,6 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                         maxLines = 6,
                         shape = RoundedCornerShape(24.dp),
                     )
-                    IconButton(onClick = {
-                        if (ctx.has(Manifest.permission.RECORD_AUDIO)) vm.listenOnce()
-                        else micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }) {
-                        Icon(Icons.Default.Mic, contentDescription = "Голосовой ввод")
-                    }
                     IconButton(
                         enabled = !busy && (input.isNotBlank() || uris.isNotEmpty()),
                         onClick = {

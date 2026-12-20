@@ -2,6 +2,9 @@
 
 package com.varkula.app.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
+import com.varkula.app.net.fetchModels
 import androidx.documentfile.provider.DocumentFile
 import android.Manifest
 import android.content.Intent
@@ -196,11 +199,33 @@ private fun ProviderEditor(
     var attempted by remember { mutableStateOf(false) }
     var typeMenu by remember { mutableStateOf(false) }
     var showKey by remember { mutableStateOf(false) }
+    var models by remember { mutableStateOf<List<String>>(emptyList()) }
+    var loadingModels by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var pickerOpen by remember { mutableStateOf(false) }
 
     val nameError = attempted && name.isBlank()
     val urlValid = baseUrl.trim().startsWith("https://") || baseUrl.trim().startsWith("http://")
     val urlError = attempted && !urlValid
     val modelError = attempted && model.isBlank()
+
+    // Как только введены ключ и адрес, подгружаем доступные модели (с паузой, пока пользователь печатает).
+    LaunchedEffect(apiKey.trim(), baseUrl.trim(), protocol) {
+        models = emptyList()
+        loadError = null
+        if (apiKey.isBlank() || !urlValid) return@LaunchedEffect
+        delay(700)
+        loadingModels = true
+        try {
+            models = fetchModels(
+                ProviderConfig(name = name, protocol = protocol, baseUrl = baseUrl.trim(), apiKey = apiKey.trim(), model = model),
+            )
+        } catch (e: Exception) {
+            loadError = e.message ?: "Не удалось загрузить модели"
+        } finally {
+            loadingModels = false
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -271,6 +296,13 @@ private fun ProviderEditor(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                when {
+                    loadingModels -> Text("Загружаю список моделей…", style = MaterialTheme.typography.bodySmall)
+                    loadError != null -> Text(loadError.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    models.isNotEmpty() -> OutlinedButton(onClick = { pickerOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Выбрать модель (доступно: ${models.size})")
+                    }
+                }
                 OutlinedTextField(
                     value = model,
                     onValueChange = { model = it },
@@ -305,6 +337,39 @@ private fun ProviderEditor(
                 TextButton(onClick = onDismiss) { Text("Отмена") }
             }
         },
+    )
+    if (pickerOpen) {
+        ModelPickerDialog(
+            models = models,
+            current = model,
+            onPick = {
+                model = it
+                pickerOpen = false
+            },
+            onDismiss = { pickerOpen = false },
+        )
+    }
+}
+
+@Composable
+private fun ModelPickerDialog(models: List<String>, current: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Модель") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 480.dp)) {
+                items(models, key = { it }) { id ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onPick(id) }.padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = id == current, onClick = { onPick(id) })
+                        Text(id, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
     )
 }
 
