@@ -2,6 +2,7 @@
 
 package com.varkula.app.ui
 
+import androidx.compose.foundation.layout.heightIn
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -113,6 +114,21 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
 
     fun go(s: Screen) {
         screen = s
+    }
+
+    val update by vm.availableUpdate.collectAsState()
+    update?.let { rel ->
+        AlertDialog(
+            onDismissRequest = { vm.dismissUpdate() },
+            title = { Text("Доступна версия ${rel.version}") },
+            text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    Text(rel.notes.ifBlank { "Описание изменений не указано." }, style = MaterialTheme.typography.bodyMedium)
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.installUpdate(rel) }) { Text("Обновить") } },
+            dismissButton = { TextButton(onClick = { vm.dismissUpdate() }) { Text("Позже") } },
+        )
     }
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)

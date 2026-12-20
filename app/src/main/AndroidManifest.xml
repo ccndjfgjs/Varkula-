@@ -4,6 +4,8 @@
 
     <!-- Сеть: запросы к API нейросетей и загрузка веб-страниц для браузерного инструмента -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Установка скачанного обновления (пользователь подтверждает в системном окне) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Голосовой ввод и голосовой режим -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

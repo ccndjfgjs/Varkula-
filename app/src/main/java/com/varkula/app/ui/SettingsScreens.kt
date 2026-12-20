@@ -2,6 +2,7 @@
 
 package com.varkula.app.ui
 
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
 import com.varkula.app.net.fetchModels
@@ -445,6 +446,7 @@ private fun openAppSettings(ctx: android.content.Context) {
 fun SettingsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null) {
     ScreenScaffold("Настройки", onMenu, scroll = true) {
         GeneralFolderCard(vm, state)
+        UpdateCard(vm)
         AppCard {
             Text("Режим автономии", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -569,5 +571,20 @@ private fun GeneralFolderCard(vm: AppViewModel, state: AppState) {
                 TextButton(onClick = { vm.updateSettings { it.copy(generalFolderUri = null) } }) { Text("Сбросить") }
             }
         }
+    }
+}
+
+/** Версия приложения и ручная проверка обновлений. */
+@Composable
+private fun UpdateCard(vm: AppViewModel) {
+    val status by vm.updateStatus.collectAsState()
+    AppCard {
+        Text("Обновления", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Версия ${com.varkula.app.BuildConfig.VERSION_NAME}. Приложение само проверяет релизы при запуске.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        OutlinedButton(onClick = { vm.checkForUpdates(manual = true) }) { Text("Проверить обновления") }
     }
 }
