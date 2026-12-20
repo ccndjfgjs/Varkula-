@@ -2,6 +2,12 @@
 
 package com.varkula.app.ui
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.documentfile.provider.DocumentFile
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -54,7 +60,7 @@ import java.io.File
 // ---------- Память ----------
 
 @Composable
-fun MemoryScreen(vm: AppViewModel, state: AppState, onMenu: () -> Unit) {
+fun MemoryScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null) {
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     val base = state.memoryBases.firstOrNull { it.id == openId }
@@ -113,7 +119,7 @@ fun MemoryScreen(vm: AppViewModel, state: AppState, onMenu: () -> Unit) {
 }
 
 @Composable
-private fun MemoryBaseDetail(vm: AppViewModel, base: MemoryBase, onBack: () -> Unit, onMenu: () -> Unit) {
+private fun MemoryBaseDetail(vm: AppViewModel, base: MemoryBase, onBack: () -> Unit, onMenu: (() -> Unit)? = null) {
     var text by remember { mutableStateOf("") }
     ScreenScaffold(
         base.name,
@@ -174,7 +180,7 @@ private fun MemoryBaseDetail(vm: AppViewModel, base: MemoryBase, onBack: () -> U
 // ---------- Навыки ----------
 
 @Composable
-fun SkillsScreen(vm: AppViewModel, state: AppState, onMenu: () -> Unit) {
+fun SkillsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null) {
     var editing by remember { mutableStateOf<Skill?>(null) }
 
     ScreenScaffold(
@@ -290,7 +296,7 @@ private fun SkillEditor(
 // ---------- Проекты ----------
 
 @Composable
-fun ProjectsScreen(vm: AppViewModel, state: AppState, onMenu: () -> Unit, onOpenChat: () -> Unit) {
+fun ProjectsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null, onOpenChat: () -> Unit) {
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     val project = state.projects.firstOrNull { it.id == openId }
@@ -366,7 +372,7 @@ private fun ProjectEditor(
     state: AppState,
     vm: AppViewModel,
     onBack: () -> Unit,
-    onMenu: () -> Unit,
+    onMenu: (() -> Unit)? = null,
     onOpenChat: () -> Unit,
     onPickChat: (String) -> Unit,
 ) {
@@ -375,6 +381,17 @@ private fun ProjectEditor(
     var instructions by remember(project.id) { mutableStateOf(project.instructions) }
     var bases by remember(project.id) { mutableStateOf(project.memoryBaseIds) }
     var skills by remember(project.id) { mutableStateOf(project.skillIds) }
+    val ctx = LocalContext.current
+    var folder by remember(project.id) { mutableStateOf(project.folderUri) }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            ctx.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+            folder = uri.toString()
+        }
+    }
 
     ScreenScaffold(
         "Проект",
@@ -401,6 +418,19 @@ private fun ProjectEditor(
             label = { Text("Инструкции для агента") },
             modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
         )
+
+        Text("Папка на устройстве", style = MaterialTheme.typography.titleSmall)
+        Text(
+            folder?.let { DocumentFile.fromTreeUri(ctx, Uri.parse(it))?.name }
+                ?: "Не выбрана: агент пишет во внутреннюю папку приложения",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { folderPicker.launch(null) }) {
+                Text(if (folder == null) "Выбрать папку" else "Сменить папку")
+            }
+            if (folder != null) TextButton(onClick = { folder = null }) { Text("Сбросить") }
+        }
 
         Text("Базы памяти", style = MaterialTheme.typography.titleSmall)
         if (state.memoryBases.isEmpty()) {
@@ -438,6 +468,7 @@ private fun ProjectEditor(
                 vm.upsertProject(
                     project.copy(
                         name = name.trim().ifBlank { project.name },
+                        folderUri = folder,
                         instructions = instructions,
                         memoryBaseIds = bases,
                         skillIds = skills,
@@ -463,7 +494,7 @@ private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Uni
 // ---------- Файлы агента ----------
 
 @Composable
-fun FilesScreen(vm: AppViewModel, onMenu: () -> Unit) {
+fun FilesScreen(vm: AppViewModel, onMenu: (() -> Unit)? = null) {
     var refresh by remember { mutableIntStateOf(0) }
     val files = remember(refresh) { vm.listWorkspaceFiles() }
     var viewing by remember { mutableStateOf<File?>(null) }

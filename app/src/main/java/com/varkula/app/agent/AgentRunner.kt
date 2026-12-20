@@ -1,5 +1,10 @@
 package com.varkula.app.agent
 
+import android.content.Context
+import android.net.Uri
+import com.varkula.app.files.FileWorkspace
+import com.varkula.app.files.TreeWorkspace
+import com.varkula.app.files.WorkspaceFs
 import com.varkula.app.browser.BrowserController
 import com.varkula.app.data.Store
 import com.varkula.app.model.AppState
@@ -46,6 +51,7 @@ class AgentRunner(
     private val workspaceRoot: File,
     private val openUrl: (String) -> Unit,
     private val browser: BrowserController,
+    private val appContext: Context,
 ) {
     val pending = MutableStateFlow<ApprovalRequest?>(null)
     val busy = MutableStateFlow(false)
@@ -129,12 +135,18 @@ class AgentRunner(
             if (!approved) return result("Пользователь отклонил это действие.", error = true)
         }
 
-        val ctx = ToolContext(store, http, workspace(project), project, openUrl, browser)
+        val ctx = ToolContext(store, http, fsFor(project), project, openUrl, browser)
         return try {
             result(tool.exec(parseJsonObject(call.arguments), ctx))
         } catch (e: Exception) {
             result("Ошибка: ${e.message}", error = true)
         }
+    }
+
+    /** Папка проекта на устройстве, если выбрана; иначе внутренняя папка агента. */
+    private fun fsFor(project: Project?): WorkspaceFs {
+        val uri = project?.folderUri
+        return if (uri != null) TreeWorkspace(appContext, Uri.parse(uri)) else FileWorkspace(workspace(project))
     }
 
     private fun workspace(project: Project?): File =

@@ -2,6 +2,10 @@
 
 package com.varkula.app.ui
 
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.foundation.background
+import com.varkula.app.screen.ScreenShare
 import android.Manifest
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -90,8 +94,9 @@ import androidx.compose.material3.HorizontalDivider
 import com.varkula.app.model.Skill
 
 @Composable
-fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: () -> Unit) {
+fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -> Unit)? = null) {
     val ctx = LocalContext.current
+    val shareOn by ScreenShare.active.collectAsState()
     val chat = state.chats.firstOrNull { it.id == chatId }
     val busy by vm.busy.collectAsState()
     val pending by vm.pending.collectAsState()
@@ -155,13 +160,33 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: () ->
             TopAppBar(
                 title = { Text(chat?.title ?: "Varkula", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, contentDescription = "Меню") }
+                    if (onMenu != null) {
+                        IconButton(onClick = onMenu) { Icon(Icons.Default.ArrowBack, contentDescription = "Назад") }
+                    }
                 },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                if (shareOn) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp)
+                            .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "● Экран виден модели",
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        TextButton(onClick = { ScreenShare.stop(ctx) }) { Text("Стоп") }
+                    }
+                }
                 if (uris.isNotEmpty()) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         uris.forEachIndexed { i, _ ->
@@ -203,6 +228,14 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: () ->
                                 onClick = {
                                     attachMenu = false
                                     pickDocs.launch(arrayOf("*/*"))
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (shareOn) "Остановить демонстрацию" else "Демонстрация экрана") },
+                                leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                                onClick = {
+                                    attachMenu = false
+                                    if (shareOn) ScreenShare.stop(ctx) else ScreenShare.start(ctx)
                                 },
                             )
                             HorizontalDivider()

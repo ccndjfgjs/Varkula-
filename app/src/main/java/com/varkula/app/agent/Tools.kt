@@ -2,6 +2,7 @@ package com.varkula.app.agent
 
 import com.varkula.app.browser.BrowserController
 import com.varkula.app.data.Store
+import com.varkula.app.files.WorkspaceFs
 import com.varkula.app.model.MemoryBase
 import com.varkula.app.model.MemoryFact
 import com.varkula.app.model.Project
@@ -32,7 +33,7 @@ class ToolContext(
     val store: Store,
     val http: OkHttpClient,
     /** Приватная рабочая папка проекта (или общая папка для чатов без проекта). */
-    val workspace: File,
+    val fs: WorkspaceFs,
     val project: Project?,
     val openUrl: (String) -> Unit,
     val browser: BrowserController,
@@ -92,9 +93,7 @@ fun buildTools(): List<Tool> = listOf(
         "list_files", "Показать файлы в рабочей папке проекта.", Risk.READ,
         schema(Triple("path", "string", "Папка относительно рабочей папки; пусто — корень"), required = emptyList()),
     ) { a, c ->
-        val root = c.workspace.canonicalFile
-        val dir = safeFile(c.workspace, a.strOrNull("path").orEmpty())
-        val files = dir.walkTopDown().maxDepth(4).filter { it.isFile }.map { it.relativeTo(root).path }.toList()
+        val files = c.fs.list(a.strOrNull("path").orEmpty())
         if (files.isEmpty()) "Файлов нет" else files.joinToString("\n")
     },
 
@@ -102,9 +101,9 @@ fun buildTools(): List<Tool> = listOf(
         "read_file", "Прочитать текстовый файл из рабочей папки.", Risk.READ,
         schema(Triple("path", "string", "Путь к файлу"), required = listOf("path")),
     ) { a, c ->
-        val f = safeFile(c.workspace, a.str("path"))
-        require(f.isFile) { "Файл не найден" }
-        f.readText().take(50_000)
+        val text = c.fs.read(a.str("path"))
+        require(text != null) { "Файл не найден" }
+        text.take(50_000)
     },
 
     tool(
@@ -115,19 +114,17 @@ fun buildTools(): List<Tool> = listOf(
             required = listOf("path", "content"),
         ),
     ) { a, c ->
-        val f = safeFile(c.workspace, a.str("path"))
-        f.parentFile?.mkdirs()
+        val path = a.str("path")
         val content = a.str("content")
-        f.writeText(content)
-        "Записано: ${f.relativeTo(c.workspace.canonicalFile).path} (${content.length} симв.)"
+        c.fs.write(path, content)
+        "Записано: $path (${content.length} симв.)"
     },
 
     tool(
         "delete_file", "Удалить файл из рабочей папки.", Risk.DANGEROUS,
         schema(Triple("path", "string", "Путь к файлу"), required = listOf("path")),
     ) { a, c ->
-        val f = safeFile(c.workspace, a.str("path"))
-        if (f.isFile && f.delete()) "Удалено" else "Файл не найден"
+        if (c.fs.delete(a.str("path"))) "Удалено" else "Файл не найден"
     },
 
     // ----- Память -----

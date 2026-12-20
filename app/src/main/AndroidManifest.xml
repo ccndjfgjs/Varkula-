@@ -16,6 +16,10 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!-- Демонстрация экрана: foreground-сервис типа mediaProjection (Android 14+) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+
     <!-- Уведомления о завершении долгих задач агента -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
@@ -38,6 +42,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Varkula"
         tools:targetApi="34">
+
+        <service
+            android:name=".screen.ScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
 
         <activity
             android:name=".MainActivity"
