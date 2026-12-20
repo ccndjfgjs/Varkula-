@@ -37,6 +37,8 @@ class ToolContext(
     val project: Project?,
     val openUrl: (String) -> Unit,
     val browser: BrowserController,
+    /** Базы памяти, подключённые к этому чату вручную. */
+    val chatBaseIds: List<String> = emptyList(),
 )
 
 class Tool(
@@ -129,13 +131,28 @@ fun buildTools(): List<Tool> = listOf(
 
     // ----- Память -----
     tool(
-        "memory_search", "Найти факты в базах памяти проекта.", Risk.READ,
-        schema(Triple("query", "string", "Текст для поиска"), required = listOf("query")),
+        "memory_search", "Найти факты в базах памяти проекта и чата. Ищет по словам запроса: факт подходит, если содержит хотя бы одно слово, сначала идут факты с большим числом совпадений.", Risk.READ,
+        schema(Triple("query", "string", "Слова для поиска"), required = listOf("query")),
     ) { a, c ->
-        val q = a.str("query").lowercase()
-        val bases = c.store.state.value.memoryBases.filter { c.project == null || it.id in c.project.memoryBaseIds }
-        val hits = bases.flatMap { b -> b.facts.filter { q in it.text.lowercase() }.map { "[${b.name}] ${it.text}" } }
-        if (hits.isEmpty()) "Ничего не найдено" else hits.take(50).joinToString("\n")
+        val words = a.str("query").lowercase().split(Regex("[\\s,.;:!?]+")).filter { it.length >= 2 }.distinct()
+        require(words.isNotEmpty()) { "Запрос пустой: укажите хотя бы одно слово" }
+        val all = c.store.state.value.memoryBases
+        val attached = (c.project?.memoryBaseIds.orEmpty() + c.chatBaseIds).toSet()
+        // Если ни одна база не подключена, ищем по всем — как и раньше для чатов без проекта.
+        val bases = if (attached.isEmpty()) all else all.filter { it.id in attached }
+        if (bases.isEmpty()) return@tool "Баз памяти нет. Подключите базу к проекту или чату."
+        val hits = bases.flatMap { b ->
+            b.facts.mapNotNull { f ->
+                val text = f.text.lowercase()
+                val score = words.count { it in text }
+                if (score > 0) score to "[${b.name}] ${f.text}" else null
+            }
+        }.sortedByDescending { it.first }.map { it.second }
+        if (hits.isEmpty()) {
+            "По запросу «${words.joinToString(" ")}» ничего не найдено в базах: ${bases.joinToString { it.name }}"
+        } else {
+            hits.take(50).joinToString("\n")
+        }
     },
 
     tool(

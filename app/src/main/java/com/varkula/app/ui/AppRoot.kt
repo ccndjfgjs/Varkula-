@@ -115,6 +115,13 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
         screen = s
     }
 
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val drawerScope = rememberCoroutineScope()
+    var collapsed by remember { mutableStateOf<Set<String>>(emptySet()) }
+    fun closeDrawer() {
+        drawerScope.launch { drawerState.close() }
+    }
+
     BackHandler(enabled = screen !in TABS) { go(parentOf(screen)) }
 
     if (newChatOpen) {
@@ -129,6 +136,31 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
         )
     }
 
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ChatDrawerSheet(
+                state = state,
+                currentChatId = currentChatId,
+                collapsed = collapsed,
+                onToggle = { id -> collapsed = if (id in collapsed) collapsed - id else collapsed + id },
+                onOpenChat = { id ->
+                    vm.openChat(id)
+                    go(Screen.CHAT)
+                    closeDrawer()
+                },
+                onNewChat = { projectId ->
+                    vm.newChat(projectId)
+                    go(Screen.CHAT)
+                    closeDrawer()
+                },
+                onOpenProjects = {
+                    go(Screen.PROJECTS)
+                    closeDrawer()
+                },
+            )
+        },
+    ) {
     Scaffold(
         bottomBar = {
             if (screen in TABS) {
@@ -149,6 +181,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
             when (screen) {
                 Screen.CHATS -> ChatsScreen(
                     state = state,
+                    onOpenDrawer = { drawerScope.launch { drawerState.open() } },
                     onOpenChat = { id ->
                         vm.openChat(id)
                         go(Screen.CHAT)
@@ -169,6 +202,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                 Screen.SETTINGS -> SettingsScreen(vm, state, onMenu = { go(Screen.MORE) })
             }
         }
+    }
     }
 }
 

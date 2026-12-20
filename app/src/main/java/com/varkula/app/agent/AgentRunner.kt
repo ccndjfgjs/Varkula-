@@ -122,7 +122,7 @@ class AgentRunner(
                 replaceMessage(chatId, streamId, final)
                 if (reply.toolCalls.isEmpty()) break
                 for (call in reply.toolCalls) {
-                    append(chatId, runTool(call, s.settings.autonomy, project, s.settings.generalFolderUri))
+                    append(chatId, runTool(call, s.settings.autonomy, project, s.settings.generalFolderUri, chat.contextBaseIds))
                 }
             }
         } catch (e: Exception) {
@@ -132,7 +132,13 @@ class AgentRunner(
         }
     }
 
-    private suspend fun runTool(call: ToolCall, autonomy: AutonomyMode, project: Project?, generalFolder: String?): ChatMessage {
+    private suspend fun runTool(
+        call: ToolCall,
+        autonomy: AutonomyMode,
+        project: Project?,
+        generalFolder: String?,
+        chatBaseIds: List<String>,
+    ): ChatMessage {
         fun result(text: String, error: Boolean = false) = ChatMessage(
             role = Role.TOOL,
             text = text,
@@ -155,7 +161,7 @@ class AgentRunner(
             if (!approved) return result("Пользователь отклонил это действие.", error = true)
         }
 
-        val ctx = ToolContext(store, http, fsFor(project, generalFolder), project, openUrl, browser)
+        val ctx = ToolContext(store, http, fsFor(project, generalFolder), project, openUrl, browser, chatBaseIds)
         return try {
             result(tool.exec(parseJsonObject(call.arguments), ctx))
         } catch (e: Exception) {
