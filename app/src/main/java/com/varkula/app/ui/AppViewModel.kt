@@ -228,9 +228,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     texts += "[Файл: $name]\n$content"
                 }
                 mime.startsWith("video/") -> {
-                    // Модели передаём кадр из ролика: полное видео большинство API не принимает.
-                    extractVideoFrame(uri)?.let { atts += it }
-                    texts += "[Видео $name: передан кадр на 1-й секунде, полный ролик не отправляется]"
+                    // Большинство API не принимает видеофайлы: отправляем равномерные кадры по всей длительности.
+                    val frames = extractVideoFrames(uri)
+                    if (frames.isEmpty()) {
+                        texts += "[Видео $name: кадры извлечь не удалось]"
+                    } else {
+                        atts += frames.map { it.first }
+                        val marks = frames.joinToString(", ") { formatTime(it.second) }
+                        texts += "[Видео $name: переданы ${frames.size} кадров по всей длительности (на $marks). Звук не передаётся.]"
+                    }
                 }
                 else -> texts += "[Файл $name ($mime) пока не поддерживается]"
             }
@@ -238,26 +244,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return atts to texts.joinToString("\n\n")
     }
 
-    private fun extractVideoFrame(uri: Uri): Attachment? {
+    /** Кадры видео с равным шагом по времени; пары «вложение — время в миллисекундах». */
+    private fun extractVideoFrames(uri: Uri, count: Int = VIDEO_FRAMES): List<Pair<Attachment, Long>> {
         val app = getApplication<Application>()
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(app, uri)
-            val bitmap = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                ?: retriever.getFrameAtTime()
-                ?: return null
-            val dest = File(app.filesDir, "attachments/${newId()}.jpg")
-            dest.parentFile?.mkdirs()
-            dest.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-            Attachment(dest.path, "image/jpeg")
+            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val times = if (duration <= 0L) listOf(0L) else (0 until count).map { i -> duration * i / count }
+            times.mapNotNull { t ->
+                val bitmap = retriever.getFrameAtTime(t * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: return@mapNotNull null
+                val dest = File(app.filesDir, "attachments/${newId()}.jpg")
+                dest.parentFile?.mkdirs()
+                dest.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+                Attachment(dest.path, "image/jpeg") to t
+            }
         } catch (e: Exception) {
-            null
+            emptyList()
         } finally {
             retriever.release()
         }
     }
 
+    private fun formatTime(ms: Long): String = "%d:%02d".format(ms / 60_000, (ms / 1000) % 60)
+
     fun approve(yes: Boolean) = runner.resolve(yes)
+
+    companion object {
+        /** Сколько кадров берём из видео. */
+        const val VIDEO_FRAMES = 8
+    }
 
     fun clearNotice() {
         notice.value = null

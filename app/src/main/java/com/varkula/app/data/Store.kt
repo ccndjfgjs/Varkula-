@@ -66,6 +66,11 @@ class Store(private val db: VarkulaDatabase, private val legacyJson: File) {
         }
     }
 
+    /** Меняет состояние только в памяти (потоковый вывод ответа); на диск пишется при следующем [update]. */
+    fun preview(block: (AppState) -> AppState) {
+        flow.value = block(flow.value)
+    }
+
     @Synchronized
     fun update(block: (AppState) -> AppState) {
         val next = block(flow.value)

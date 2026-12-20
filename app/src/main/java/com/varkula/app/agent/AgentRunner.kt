@@ -81,28 +81,48 @@ class AgentRunner(
                 val provider = s.providers.firstOrNull { it.id == s.settings.activeProviderId }
                     ?: throw IllegalStateException("Не выбран провайдер API. Добавьте его в разделе «Провайдеры API».")
 
-                val reply = llm.complete(
-                    p = provider,
-                    system = systemPrompt(s, project, chat),
-                    messages = chat.messages.drop(chat.contextFromIndex.coerceAtMost(chat.messages.size)),
-                    tools = tools.map { it.spec },
-                    reasoning = s.settings.reasoning,
-                )
-                if (reply.text.isNotBlank() || reply.toolCalls.isNotEmpty()) {
-                    append(
-                        chatId,
-                        ChatMessage(
-                            role = Role.ASSISTANT,
-                            text = reply.text,
-                            toolCalls = reply.toolCalls,
-                            thinking = reply.thinking,
-                            thinkingSignature = reply.thinkingSignature,
-                        ),
+                // Пустое сообщение-заглушка показывает ответ по мере поступления.
+                val streamId = newId()
+                append(chatId, ChatMessage(id = streamId, role = Role.ASSISTANT, text = ""))
+                val streamed = StringBuilder()
+                var lastPreview = 0L
+                val reply = try {
+                    llm.complete(
+                        p = provider,
+                        system = systemPrompt(s, project, chat),
+                        messages = chat.messages.drop(chat.contextFromIndex.coerceAtMost(chat.messages.size)),
+                        tools = tools.map { it.spec },
+                        reasoning = s.settings.reasoning,
+                        onDelta = { piece ->
+                            streamed.append(piece)
+                            val now = System.currentTimeMillis()
+                            if (now - lastPreview >= PREVIEW_INTERVAL_MS) {
+                                lastPreview = now
+                                val text = streamed.toString()
+                                store.preview { st -> editMessage(st, chatId, streamId) { it.copy(text = text) } }
+                            }
+                        },
                     )
+                } catch (e: Exception) {
+                    replaceMessage(chatId, streamId, null)
+                    throw e
                 }
+                val final = if (reply.text.isNotBlank() || reply.toolCalls.isNotEmpty()) {
+                    ChatMessage(
+                        id = streamId,
+                        role = Role.ASSISTANT,
+                        text = reply.text,
+                        toolCalls = reply.toolCalls,
+                        thinking = reply.thinking,
+                        thinkingSignature = reply.thinkingSignature,
+                    )
+                } else {
+                    null
+                }
+                replaceMessage(chatId, streamId, final)
                 if (reply.toolCalls.isEmpty()) break
                 for (call in reply.toolCalls) {
-                    append(chatId, runTool(call, s.settings.autonomy, project))
+                    append(chatId, runTool(call, s.settings.autonomy, project, s.settings.generalFolderUri))
                 }
             }
         } catch (e: Exception) {
@@ -112,7 +132,7 @@ class AgentRunner(
         }
     }
 
-    private suspend fun runTool(call: ToolCall, autonomy: AutonomyMode, project: Project?): ChatMessage {
+    private suspend fun runTool(call: ToolCall, autonomy: AutonomyMode, project: Project?, generalFolder: String?): ChatMessage {
         fun result(text: String, error: Boolean = false) = ChatMessage(
             role = Role.TOOL,
             text = text,
@@ -135,7 +155,7 @@ class AgentRunner(
             if (!approved) return result("Пользователь отклонил это действие.", error = true)
         }
 
-        val ctx = ToolContext(store, http, fsFor(project), project, openUrl, browser)
+        val ctx = ToolContext(store, http, fsFor(project, generalFolder), project, openUrl, browser)
         return try {
             result(tool.exec(parseJsonObject(call.arguments), ctx))
         } catch (e: Exception) {
@@ -143,9 +163,9 @@ class AgentRunner(
         }
     }
 
-    /** Папка проекта на устройстве, если выбрана; иначе внутренняя папка агента. */
-    private fun fsFor(project: Project?): WorkspaceFs {
-        val uri = project?.folderUri
+    /** Папка проекта на устройстве; для чатов без проекта — общая папка из настроек; иначе внутренняя папка агента. */
+    private fun fsFor(project: Project?, generalFolder: String?): WorkspaceFs {
+        val uri = project?.folderUri ?: generalFolder
         return if (uri != null) TreeWorkspace(appContext, Uri.parse(uri)) else FileWorkspace(workspace(project))
     }
 
@@ -157,6 +177,20 @@ class AgentRunner(
             if (c.id == chatId) c.copy(messages = c.messages + m, updatedAt = System.currentTimeMillis()) else c
         })
     }
+
+    /** Заменяет сообщение с id [id] (null — удаляет его). */
+    private fun replaceMessage(chatId: String, id: String, m: ChatMessage?) = store.update { s ->
+        editMessage(s, chatId, id) { m ?: it }.let { st ->
+            if (m != null) st else st.copy(chats = st.chats.map { c ->
+                if (c.id == chatId) c.copy(messages = c.messages.filter { it.id != id }) else c
+            })
+        }
+    }
+
+    private fun editMessage(s: AppState, chatId: String, id: String, transform: (ChatMessage) -> ChatMessage): AppState =
+        s.copy(chats = s.chats.map { c ->
+            if (c.id != chatId) c else c.copy(messages = c.messages.map { if (it.id == id) transform(it) else it })
+        })
 
     private fun systemPrompt(s: AppState, project: Project?, chat: Chat): String = buildString {
         appendLine("Ты — агент в приложении Varkula на Android. Отвечай на языке пользователя, кратко и по делу.")
@@ -204,5 +238,7 @@ class AgentRunner(
 
     companion object {
         const val MAX_STEPS = 25
+        /** Не чаще, чем раз в эти миллисекунды, обновлять текст потокового ответа на экране. */
+        const val PREVIEW_INTERVAL_MS = 60L
     }
 }

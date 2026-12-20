@@ -148,6 +148,8 @@ data class Settings(
     val voiceReplies: Boolean = false,
     val ttsEngine: TtsEngine = TtsEngine.DEVICE,
     val googleTtsKey: String = "",
+    /** Папка на устройстве для чатов без проекта (Storage Access Framework); null — внутренняя папка. */
+    val generalFolderUri: String? = null,
 )
 
 /** Всё состояние приложения; хранится в одном JSON-файле в приватной папке приложения. */

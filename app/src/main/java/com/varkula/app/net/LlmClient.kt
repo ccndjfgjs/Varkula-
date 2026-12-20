@@ -7,6 +7,7 @@ import com.varkula.app.model.ProviderConfig
 import com.varkula.app.model.ReasoningLevel
 import com.varkula.app.model.Role
 import com.varkula.app.model.ToolCall
+import com.varkula.app.model.newId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -16,6 +17,8 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -25,6 +28,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.TreeMap
 import java.util.concurrent.TimeUnit
 
 class LlmException(message: String) : Exception(message)
@@ -67,20 +71,26 @@ class LlmClient(private val encodeImage: (Attachment) -> String) {
         messages: List<ChatMessage>,
         tools: List<ToolSpec>,
         reasoning: ReasoningLevel,
+        onDelta: (String) -> Unit = {},
     ): LlmReply = withContext(Dispatchers.IO) {
         when (p.protocol) {
-            Protocol.OPENAI_COMPATIBLE -> openAi(p, system, messages, tools, reasoning)
-            Protocol.ANTHROPIC -> anthropic(p, system, messages, tools, reasoning)
+            Protocol.OPENAI_COMPATIBLE -> openAi(p, system, messages, tools, reasoning, onDelta)
+            Protocol.ANTHROPIC -> anthropic(p, system, messages, tools, reasoning, onDelta)
         }
     }
 
-    private fun post(url: String, headers: Map<String, String>, body: JsonObject): JsonObject {
+    /** Отправляет запрос в режиме потока (SSE) и разбирает ответ по мере поступления. */
+    private fun <T> stream(url: String, headers: Map<String, String>, body: JsonObject, parse: (Sequence<String>) -> T): T {
         val req = Request.Builder().url(url).post(body.toString().toRequestBody(jsonType))
+            .header("Accept", "text/event-stream")
         headers.forEach { (k, v) -> req.header(k, v) }
         http.newCall(req.build()).execute().use { resp ->
-            val text = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw LlmException("Ошибка API (HTTP ${resp.code}): ${text.take(600)}")
-            return Json.parseToJsonElement(text).jsonObject
+            if (!resp.isSuccessful) {
+                val text = resp.body?.string().orEmpty()
+                throw LlmException("Ошибка API (HTTP ${resp.code}): ${text.take(600)}")
+            }
+            val source = resp.body ?: throw LlmException("Пустой ответ API")
+            return source.charStream().buffered().useLines { lines -> parse(lines) }
         }
     }
 
@@ -92,6 +102,7 @@ class LlmClient(private val encodeImage: (Attachment) -> String) {
         msgs: List<ChatMessage>,
         tools: List<ToolSpec>,
         reasoning: ReasoningLevel,
+        onDelta: (String) -> Unit,
     ): LlmReply {
         val messages = buildJsonArray {
             add(buildJsonObject {
@@ -151,6 +162,7 @@ class LlmClient(private val encodeImage: (Attachment) -> String) {
 
         val body = buildJsonObject {
             put("model", p.model)
+            put("stream", true)
             put("messages", messages)
             if (tools.isNotEmpty()) {
                 putJsonArray("tools") {
@@ -169,23 +181,11 @@ class LlmClient(private val encodeImage: (Attachment) -> String) {
             if (reasoning != ReasoningLevel.OFF) put("reasoning_effort", reasoning.name.lowercase())
         }
 
-        val res = post(
+        return stream(
             "${p.baseUrl.trimEnd('/')}/chat/completions",
             mapOf("Authorization" to "Bearer ${p.apiKey}"),
             body,
-        )
-        val msg = res["choices"]!!.jsonArray[0].jsonObject["message"]!!.jsonObject
-        val text = (msg["content"]?.jsonPrimitive?.content).orEmpty()
-        val calls = (msg["tool_calls"]?.jsonArray?.map { el ->
-            val o = el.jsonObject
-            val f = o["function"]!!.jsonObject
-            ToolCall(
-                id = o["id"]!!.jsonPrimitive.content,
-                name = f["name"]!!.jsonPrimitive.content,
-                arguments = (f["arguments"]?.jsonPrimitive?.content).orEmpty(),
-            )
-        }).orEmpty()
-        return LlmReply(text, calls)
+        ) { lines -> accumulateOpenAi(lines, onDelta) }
     }
 
     // ---------- Anthropic (Claude) ----------
@@ -196,6 +196,7 @@ class LlmClient(private val encodeImage: (Attachment) -> String) {
         msgs: List<ChatMessage>,
         tools: List<ToolSpec>,
         reasoning: ReasoningLevel,
+        onDelta: (String) -> Unit,
     ): LlmReply {
         val budget = when (reasoning) {
             ReasoningLevel.OFF -> 0
@@ -278,6 +279,7 @@ class LlmClient(private val encodeImage: (Attachment) -> String) {
 
         val body = buildJsonObject {
             put("model", p.model)
+            put("stream", true)
             put("max_tokens", if (budget > 0) budget + 4096 else 4096)
             if (budget > 0) {
                 putJsonObject("thinking") {
@@ -300,31 +302,124 @@ class LlmClient(private val encodeImage: (Attachment) -> String) {
             }
         }
 
-        val res = post(
+        return stream(
             "${p.baseUrl.trimEnd('/')}/messages",
             mapOf("x-api-key" to p.apiKey, "anthropic-version" to "2023-06-01"),
             body,
-        )
+        ) { lines -> accumulateAnthropic(lines, onDelta) }
+    }
+}
 
-        val text = StringBuilder()
-        val calls = mutableListOf<ToolCall>()
-        var thinking: String? = null
-        var signature: String? = null
-        for (b in res["content"]!!.jsonArray) {
-            val o = b.jsonObject
-            when (o["type"]?.jsonPrimitive?.content) {
-                "text" -> text.append(o["text"]!!.jsonPrimitive.content)
-                "thinking" -> {
-                    thinking = o["thinking"]?.jsonPrimitive?.content
-                    signature = o["signature"]?.jsonPrimitive?.content
+/** Одно событие Server-Sent Events: имя (если указано) и данные. */
+data class SseEvent(val event: String?, val data: String)
+
+/** Разбирает поток SSE: события разделяются пустой строкой. */
+internal fun parseSse(lines: Sequence<String>): Sequence<SseEvent> = sequence {
+    var event: String? = null
+    val data = StringBuilder()
+    for (line in lines) {
+        when {
+            line.isEmpty() -> {
+                if (data.isNotEmpty()) {
+                    yield(SseEvent(event, data.toString()))
+                    data.setLength(0)
                 }
-                "tool_use" -> calls += ToolCall(
-                    id = o["id"]!!.jsonPrimitive.content,
-                    name = o["name"]!!.jsonPrimitive.content,
-                    arguments = (o["input"] ?: JsonObject(emptyMap())).toString(),
-                )
+                event = null
+            }
+            line.startsWith("event:") -> event = line.removePrefix("event:").trim()
+            line.startsWith("data:") -> {
+                if (data.isNotEmpty()) data.append('\n')
+                data.append(line.removePrefix("data:").trimStart())
             }
         }
-        return LlmReply(text.toString(), calls, thinking, signature)
     }
+    if (data.isNotEmpty()) yield(SseEvent(event, data.toString()))
+}
+
+private class PartialCall {
+    var id: String = ""
+    var name: String = ""
+    val args = StringBuilder()
+}
+
+/** Собирает ответ OpenAI-совместимого потока: текст отдаётся через onDelta, вызовы инструментов — по частям. */
+internal fun accumulateOpenAi(lines: Sequence<String>, onDelta: (String) -> Unit): LlmReply {
+    val text = StringBuilder()
+    val partial = TreeMap<Int, PartialCall>()
+    for (ev in parseSse(lines)) {
+        if (ev.data == "[DONE]") break
+        val chunk = runCatching { Json.parseToJsonElement(ev.data).jsonObject }.getOrNull() ?: continue
+        val delta = chunk["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("delta")?.jsonObject ?: continue
+        val piece = delta["content"]?.jsonPrimitive?.contentOrNull
+        if (!piece.isNullOrEmpty()) {
+            text.append(piece)
+            onDelta(piece)
+        }
+        delta["tool_calls"]?.jsonArray?.forEach { el ->
+            val o = el.jsonObject
+            val p = partial.getOrPut(o["index"]?.jsonPrimitive?.intOrNull ?: 0) { PartialCall() }
+            o["id"]?.jsonPrimitive?.contentOrNull?.let { p.id = it }
+            o["function"]?.jsonObject?.let { f ->
+                f["name"]?.jsonPrimitive?.contentOrNull?.let { p.name = it }
+                f["arguments"]?.jsonPrimitive?.contentOrNull?.let { p.args.append(it) }
+            }
+        }
+    }
+    val calls = partial.values.map { ToolCall(it.id.ifBlank { newId() }, it.name, it.args.toString().ifBlank { "{}" }) }
+    return LlmReply(text.toString(), calls)
+}
+
+private class AnthropicBlock(val type: String, val id: String, val name: String) {
+    val text = StringBuilder()
+    val json = StringBuilder()
+    val thinking = StringBuilder()
+    var signature: String? = null
+}
+
+/** Собирает ответ Anthropic-потока: текст отдаётся через onDelta, блоки инструментов и размышления — целиком. */
+internal fun accumulateAnthropic(lines: Sequence<String>, onDelta: (String) -> Unit): LlmReply {
+    val blocks = TreeMap<Int, AnthropicBlock>()
+    val text = StringBuilder()
+    for (ev in parseSse(lines)) {
+        val o = runCatching { Json.parseToJsonElement(ev.data).jsonObject }.getOrNull() ?: continue
+        val index = o["index"]?.jsonPrimitive?.intOrNull ?: 0
+        when (o["type"]?.jsonPrimitive?.contentOrNull) {
+            "content_block_start" -> {
+                val cb = o["content_block"]?.jsonObject ?: continue
+                blocks[index] = AnthropicBlock(
+                    type = cb["type"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    id = cb["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    name = cb["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                )
+            }
+            "content_block_delta" -> {
+                val d = o["delta"]?.jsonObject ?: continue
+                val b = blocks.getOrPut(index) { AnthropicBlock("", "", "") }
+                when (d["type"]?.jsonPrimitive?.contentOrNull) {
+                    "text_delta" -> d["text"]?.jsonPrimitive?.contentOrNull?.let {
+                        b.text.append(it)
+                        text.append(it)
+                        onDelta(it)
+                    }
+                    "input_json_delta" -> d["partial_json"]?.jsonPrimitive?.contentOrNull?.let { b.json.append(it) }
+                    "thinking_delta" -> d["thinking"]?.jsonPrimitive?.contentOrNull?.let { b.thinking.append(it) }
+                    "signature_delta" -> d["signature"]?.jsonPrimitive?.contentOrNull?.let { b.signature = it }
+                }
+            }
+            "error" -> throw LlmException("Ошибка потока Anthropic: ${ev.data.take(600)}")
+        }
+    }
+    var thinking: String? = null
+    var signature: String? = null
+    val calls = mutableListOf<ToolCall>()
+    for (b in blocks.values) {
+        when (b.type) {
+            "thinking" -> {
+                thinking = b.thinking.toString()
+                signature = b.signature
+            }
+            "tool_use" -> calls += ToolCall(b.id, b.name, b.json.toString().ifBlank { "{}" })
+        }
+    }
+    return LlmReply(text.toString(), calls, thinking, signature)
 }
