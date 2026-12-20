@@ -14,6 +14,12 @@ android {
     namespace = "com.varkula.app"
     compileSdk = 35
 
+    // Android Lint: детектор NullSafeMutableLiveData падает на Kotlin 2.1 / AGP 8.7.3
+    // (IncompatibleClassChangeError в androidx.lifecycle.lint.NonNullableMutableLiveDataDetector).
+    lint {
+        disable += "NullSafeMutableLiveData"
+    }
+
     defaultConfig {
         applicationId = "com.varkula.app"
         minSdk = 26
