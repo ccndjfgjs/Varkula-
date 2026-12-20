@@ -1,5 +1,8 @@
 package com.varkula.app.ui
 
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.ui.platform.LocalContext
+import com.varkula.app.screen.ScreenShare
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -57,6 +60,8 @@ fun VoiceOverlay(vm: AppViewModel, state: AppState, chat: Chat?, onClose: () -> 
     val phase by vm.voicePhase.collectAsState()
     val heard by vm.voiceHeard.collectAsState()
     val lastReply = chat?.messages?.lastOrNull { it.role == Role.ASSISTANT && !it.isError }?.text.orEmpty()
+    val shareOn by ScreenShare.active.collectAsState()
+    val ctx = LocalContext.current
 
     Dialog(
         onDismissRequest = onClose,
@@ -122,6 +127,10 @@ fun VoiceOverlay(vm: AppViewModel, state: AppState, chat: Chat?, onClose: () -> 
                     ) {
                         Icon(Icons.Default.Pause, contentDescription = null)
                         Text("Перебить", Modifier.padding(start = 6.dp))
+                    }
+                    OutlinedButton(onClick = { if (shareOn) ScreenShare.stop(ctx) else ScreenShare.start(ctx) }) {
+                        Icon(Icons.Default.Share, contentDescription = null)
+                        Text(if (shareOn) "Стоп экран" else "Экран", Modifier.padding(start = 6.dp))
                     }
                     Button(onClick = onClose) {
                         Text("Завершить")

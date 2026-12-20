@@ -77,7 +77,7 @@ private val SuccessColor = Color(0xFF2E7D32)
 // ---------- Провайдеры API ----------
 
 @Composable
-fun ProvidersScreen(vm: AppViewModel, state: AppState, onMenu: () -> Unit) {
+fun ProvidersScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null) {
     var editing by remember { mutableStateOf<ProviderConfig?>(null) }
     var creating by remember { mutableStateOf(false) }
 
@@ -322,7 +322,7 @@ private fun permissionItems(): List<PermItem> {
 }
 
 @Composable
-fun PermissionsScreen(onMenu: () -> Unit) {
+fun PermissionsScreen(onMenu: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -376,7 +376,7 @@ private fun openAppSettings(ctx: android.content.Context) {
 // ---------- Настройки ----------
 
 @Composable
-fun SettingsScreen(vm: AppViewModel, state: AppState, onMenu: () -> Unit) {
+fun SettingsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null) {
     ScreenScaffold("Настройки", onMenu, scroll = true) {
         AppCard {
             Text("Режим автономии", style = MaterialTheme.typography.titleMedium)

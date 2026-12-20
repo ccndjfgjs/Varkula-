@@ -1,5 +1,6 @@
 package com.varkula.app.ui
 
+import com.varkula.app.screen.ScreenShare
 import android.app.Application
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
@@ -59,6 +60,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         },
         browser = browser,
+        appContext = app,
     )
 
     val busy: StateFlow<Boolean> = runner.busy
@@ -169,7 +171,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val chatId = currentChatId.value ?: newChat()
         viewModelScope.launch {
-            val (attachments, extraText) = withContext(Dispatchers.IO) { importAttachments(uris) }
+            val (imported, extraText) = withContext(Dispatchers.IO) { importAttachments(uris) }
+            // Демонстрация экрана: к сообщению прикладывается последний кадр экрана.
+            val shot = if (ScreenShare.active.value) {
+                withContext(Dispatchers.IO) { ScreenShare.captureTo(File(app.filesDir, "attachments/${newId()}.jpg")) }
+            } else {
+                null
+            }
+            if (ScreenShare.active.value && shot == null) notice.value = "Кадр экрана ещё не готов: отправлено без него"
+            val attachments = if (shot != null) imported + Attachment(shot.path, "image/jpeg") else imported
             val full = listOf(text.trim(), extraText).filter { it.isNotBlank() }.joinToString("\n\n")
             // «@имя» вызывает навык на это сообщение; имена сравниваются без учёта регистра.
             val invoked = state.value.skills

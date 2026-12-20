@@ -89,6 +89,8 @@ data class Project(
     val instructions: String = "",
     val memoryBaseIds: List<String> = emptyList(),
     val skillIds: List<String> = emptyList(),
+    /** URI папки на устройстве (Storage Access Framework); null — внутренняя папка приложения. */
+    val folderUri: String? = null,
 )
 
 /** Вложение, скопированное в приватную папку приложения. */

@@ -29,7 +29,7 @@ import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
 
 @Composable
-fun BrowserScreen(vm: AppViewModel, onMenu: () -> Unit) {
+fun BrowserScreen(vm: AppViewModel, onMenu: (() -> Unit)? = null) {
     val browser = vm.browser
     val takeover by browser.takeover.collectAsState()
     val currentUrl by browser.currentUrl.collectAsState()
