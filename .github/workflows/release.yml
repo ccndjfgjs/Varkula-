@@ -1,9 +1,11 @@
 name: Release
 
 # Релиз выпускается тегом вида v0.2.0 (после того как описание добавлено в CHANGELOG.md).
+# Ручной запуск (workflow_dispatch) только собирает подписанный APK и не публикует релиз.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -46,13 +48,31 @@ jobs:
           VARKULA_KEY_ALIAS: varkula
         run: |
           set -o pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION="0.0.0-dev"; fi
           export VARKULA_VERSION_NAME="$VERSION"
           export VARKULA_VERSION_CODE="$GITHUB_RUN_NUMBER"
           gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon --stacktrace --console=plain 2>&1 | tee build.log
           cp app/build/outputs/apk/release/app-release.apk varkula-release.apk
 
+      - name: Show build errors in the run summary
+        if: failure()
+        run: |
+          {
+            echo "## Ошибка сборки релиза"
+            echo
+            echo "Строки с ошибками:"
+            echo '```'
+            grep -E "^e: |FAILURE|What went wrong|Execution failed|Could not|[Kk]eystore|[Pp]assword|[Ss]igning|[Ll]int|Task .* failed" build.log | head -n 80 || true
+            echo '```'
+            echo
+            echo "Конец лога:"
+            echo '```'
+            tail -n 120 build.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Take release notes from CHANGELOG.md
+        if: github.ref_type == 'tag'
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           awk -v v="$VERSION" '
@@ -62,6 +82,7 @@ jobs:
           if [ ! -s notes.md ]; then echo "В CHANGELOG.md нет раздела «## $VERSION»"; exit 1; fi
 
       - name: Publish GitHub release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" varkula-release.apk --title "Varkula ${GITHUB_REF_NAME#v}" --notes-file notes.md
