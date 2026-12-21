@@ -19,6 +19,9 @@ import java.util.concurrent.ConcurrentHashMap
  * Браузер на движке Firefox (GeckoView), общий для агента и пользователя.
  *
  * - Агент управляет страницей через команды (открыть, прочитать, нажать, ввести).
+ * - Связь со страницей идёт по нативному порту, который открывает content-скрипт
+ *   расширения прямо в текущем документе; сообщения принимаются через
+ *   [WebExtension.SessionController] этого сеанса (без browser.tabs).
  * - Перехват: пока [takeover] = true, команды агента ждут, а пользователь
  *   управляет страницей сам (касанием в самом окне браузера).
  */
@@ -43,17 +46,21 @@ class BrowserController(private val app: Application) {
     private fun start(): GeckoSession {
         val rt = GeckoRuntime.getDefault(app)
         runtime = rt
-        rt.webExtensionController
-            .ensureBuiltIn(BRIDGE_URL, BRIDGE_ID)
-            .accept { ext ->
-                ext?.setMessageDelegate(bridgeDelegate(), NATIVE_APP)
-            }
         val s = GeckoSession()
         s.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 pageStop?.complete(Unit)
             }
         }
+        // Мост на уровне сессии: content-скрипт открывает порт через
+        // connectNative, сообщения приходят в onConnect. Старый путь через
+        // background.js + browser.tabs.query не работал: для сессий, созданных
+        // приложением, WebExtension API вкладок ничего не находит.
+        rt.webExtensionController
+            .ensureBuiltIn(BRIDGE_URL, BRIDGE_ID)
+            .accept { ext ->
+                ext?.let { s.webExtensionController.setMessageDelegate(it, bridgeDelegate(), NATIVE_APP) }
+            }
         s.open(rt)
         return s
     }
@@ -121,7 +128,7 @@ class BrowserController(private val app: Application) {
         waitForAgentTurn()
         ensureStarted()
         val p = withTimeoutOrNull(CONNECT_LIMIT_MS) { portFlow.filterNotNull().first() }
-            ?: error("Движок браузера ещё запускается, повторите через пару секунд")
+            ?: error("Браузер не готов: откройте страницу командой browser_open и повторите")
         val id = newId()
         val reply = CompletableDeferred<Map<String, Any?>>()
         pendingReplies[id] = reply
