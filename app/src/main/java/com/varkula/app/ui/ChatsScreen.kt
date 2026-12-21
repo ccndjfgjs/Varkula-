@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.varkula.app.model.AppState
 import com.varkula.app.model.Chat
 
-/** Вкладка «Чаты»: проекты и обычные чаты раздельно. */
+/** Вкладка «Чаты»: все чаты в одном списке; у чатов проекта указано имя проекта. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatsScreen(
@@ -44,7 +44,8 @@ fun ChatsScreen(
     onOpenProjects: () -> Unit,
     onNewChat: () -> Unit,
 ) {
-    val standalone = state.chats.filter { it.projectId == null }.sortedByDescending { it.updatedAt }
+    val projectNames = state.projects.associate { it.id to it.name }
+    val all = state.chats.sortedByDescending { it.updatedAt }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -65,22 +66,7 @@ fun ChatsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (state.projects.isNotEmpty()) {
-                item { SectionTitle("Проекты") }
-                items(state.projects, key = { it.id }) { p ->
-                    val count = state.chats.count { it.projectId == p.id }
-                    AppCard(onClick = onOpenProjects) {
-                        Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                        Text(
-                            "Чатов: $count",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            item { SectionTitle("Без проекта") }
-            if (standalone.isEmpty()) {
+            if (all.isEmpty()) {
                 item {
                     Text(
                         "Чатов пока нет. Нажмите «+», чтобы начать.",
@@ -88,19 +74,33 @@ fun ChatsScreen(
                     )
                 }
             }
-            items(standalone, key = { it.id }) { chat ->
-                ChatRow(chat, onOpen = { onOpenChat(chat.id) }, onDelete = { onDeleteChat(chat.id) })
+            items(all, key = { it.id }) { chat ->
+                ChatRow(
+                    chat,
+                    projectName = chat.projectId?.let { projectNames[it] },
+                    onOpen = { onOpenChat(chat.id) },
+                    onDelete = { onDeleteChat(chat.id) },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ChatRow(chat: Chat, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun ChatRow(chat: Chat, projectName: String?, onOpen: () -> Unit, onDelete: () -> Unit) {
     AppCard(onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
                 Text(chat.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (projectName != null) {
+                    Text(
+                        "Проект: $projectName",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
                     chat.messages.lastOrNull()?.text?.take(80).orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
@@ -112,16 +112,6 @@ private fun ChatRow(chat: Chat, onOpen: () -> Unit, onDelete: () -> Unit) {
             IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "Удалить чат") }
         }
     }
-}
-
-@Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 8.dp),
-    )
 }
 
 /** Вкладка «Ещё»: вспомогательные разделы. */
