@@ -108,6 +108,7 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
     val speakingText by vm.speakingText.collectAsState()
 
     var input by rememberSaveable { mutableStateOf("") }
+    var modelDialog by rememberSaveable { mutableStateOf(false) }
     var uris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var attachMenu by remember { mutableStateOf(false) }
     var memoryDialog by remember { mutableStateOf(false) }
@@ -326,6 +327,18 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val activeProvider = state.providers.firstOrNull { it.id == state.settings.activeProviderId }
+                    ?: state.providers.firstOrNull()
+                AssistChip(
+                    onClick = { if (state.providers.isNotEmpty()) modelDialog = true },
+                    label = {
+                        Text(
+                            activeProvider?.let { "${it.name} · ${it.model}" } ?: "Нет провайдера: добавьте в «Ещё»",
+                            maxLines = 1,
+                        )
+                    },
+                )
+
                 ChoiceChip(
                     label = "Рассуждение",
                     value = state.settings.reasoning,
@@ -353,6 +366,18 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
             }
 
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+
+            if (modelDialog) {
+                ModelSwitchDialog(
+                    providers = state.providers,
+                    activeId = state.settings.activeProviderId,
+                    onPick = { p, m ->
+                        vm.pickModel(p.id, m)
+                        modelDialog = false
+                    },
+                    onDismiss = { modelDialog = false },
+                )
+            }
 
             if (chat == null || chat.messages.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

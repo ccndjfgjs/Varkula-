@@ -51,6 +51,18 @@ fun providerPresets(): List<ProviderConfig> = listOf(
         baseUrl = "https://openrouter.ai/api/v1", model = "openai/gpt-4o-mini"),
     ProviderConfig(name = "DeepSeek", protocol = Protocol.OPENAI_COMPATIBLE,
         baseUrl = "https://api.deepseek.com", model = "deepseek-flash"),
+    ProviderConfig(name = "Groq", protocol = Protocol.OPENAI_COMPATIBLE,
+        baseUrl = "https://api.groq.com/openai/v1", model = "llama-3.3-70b-versatile"),
+    ProviderConfig(name = "Mistral AI", protocol = Protocol.OPENAI_COMPATIBLE,
+        baseUrl = "https://api.mistral.ai/v1", model = "mistral-large-latest"),
+    ProviderConfig(name = "xAI (Grok)", protocol = Protocol.OPENAI_COMPATIBLE,
+        baseUrl = "https://api.x.ai/v1", model = "grok-4.7"),
+    ProviderConfig(name = "Together AI", protocol = Protocol.OPENAI_COMPATIBLE,
+        baseUrl = "https://api.together.ai/v1", model = "MiniMaxAI/MiniMax-M3"),
+    ProviderConfig(name = "Fireworks AI", protocol = Protocol.OPENAI_COMPATIBLE,
+        baseUrl = "https://api.fireworks.ai/inference/v1", model = "accounts/fireworks/models/glm-5p3-flash"),
+    ProviderConfig(name = "Cerebras", protocol = Protocol.OPENAI_COMPATIBLE,
+        baseUrl = "https://api.cerebras.ai/v1", model = "qwen-3.8-27b"),
 )
 
 /** Факт в базе памяти. fromAgent = true, если факт записал агент, а не пользователь. */

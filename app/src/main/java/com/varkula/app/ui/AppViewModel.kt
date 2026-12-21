@@ -421,6 +421,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setActiveProvider(id: String) = store.update { it.copy(settings = it.settings.copy(activeProviderId = id)) }
 
+    /** Переключение модели из чата: выбранный провайдер становится активным, у него меняется модель. */
+    fun pickModel(providerId: String, model: String) = store.update { s ->
+        s.copy(
+            providers = s.providers.map { if (it.id == providerId) it.copy(model = model) else it },
+            settings = s.settings.copy(activeProviderId = providerId),
+        )
+    }
+
     // ----- Память -----
 
     fun upsertMemoryBase(b: MemoryBase) = store.update { s -> s.copy(memoryBases = s.memoryBases.upsertBy(b) { it.id }) }
