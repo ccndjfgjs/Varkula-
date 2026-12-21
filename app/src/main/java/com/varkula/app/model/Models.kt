@@ -63,6 +63,14 @@ fun providerPresets(): List<ProviderConfig> = listOf(
         baseUrl = "https://api.fireworks.ai/inference/v1", model = "accounts/fireworks/models/glm-5p3-flash"),
     ProviderConfig(name = "Cerebras", protocol = Protocol.OPENAI_COMPATIBLE,
         baseUrl = "https://api.cerebras.ai/v1", model = "qwen-3.8-27b"),
+    ProviderConfig(name = "OpenCode (подписка Zen/Go)", protocol = Protocol.OPENAI_COMPATIBLE,
+        baseUrl = "https://opencode.ai/inference/openai/v1", model = "glm-5.3-flash"),
+    ProviderConfig(name = "Token Harbor", protocol = Protocol.OPENAI_COMPATIBLE,
+        baseUrl = "https://tokenharbor.ai/v1", model = "deepseek-v4.1-flash:free"),
+    ProviderConfig(name = "Inception Labs (Mercury)", protocol = Protocol.OPENAI_COMPATIBLE,
+        baseUrl = "https://api.inceptionlabs.ai/v1", model = "mercury-coder-small"),
+    ProviderConfig(name = "Dahl (inference.dahl.global)", protocol = Protocol.OPENAI_COMPATIBLE,
+        baseUrl = "https://inference.dahl.global/v1", model = "deepseek-ai/DeepSeek-V4-Flash-0731"),
 )
 
 /** Факт в базе памяти. fromAgent = true, если факт записал агент, а не пользователь. */
