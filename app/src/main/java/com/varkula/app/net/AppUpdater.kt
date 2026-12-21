@@ -2,6 +2,8 @@ package com.varkula.app.net
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -69,17 +71,57 @@ fun isNewerVersion(remote: String, current: String): Boolean {
     return false
 }
 
-/** Скачивает APK в папку обновлений кэша приложения. */
-suspend fun downloadApk(context: Context, release: ReleaseInfo): File = withContext(Dispatchers.IO) {
-    val dir = File(context.cacheDir, "update").apply { mkdirs() }
-    val target = File(dir, RELEASE_APK_NAME)
-    val req = Request.Builder().url(release.apkUrl).build()
-    updateHttp.newCall(req).execute().use { resp ->
-        if (!resp.isSuccessful) throw LlmException("Не удалось скачать обновление (HTTP ${resp.code})")
-        val body = resp.body ?: throw LlmException("Пустой файл обновления")
-        target.outputStream().use { out -> body.byteStream().copyTo(out) }
+/**
+ * Скачивает APK в папку обновлений кэша приложения.
+ * [onProgress] получает проценты 0..100, если сервер сообщил размер файла.
+ */
+suspend fun downloadApk(context: Context, release: ReleaseInfo, onProgress: (Int) -> Unit = {}): File =
+    withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "update").apply { mkdirs() }
+        val target = File(dir, RELEASE_APK_NAME)
+        target.delete()
+        val req = Request.Builder().url(release.apkUrl).build()
+        updateHttp.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw LlmException("Не удалось скачать обновление (HTTP ${resp.code})")
+            val body = resp.body ?: throw LlmException("Пустой файл обновления")
+            val total = body.contentLength()
+            var done = 0L
+            var lastPercent = -1
+            body.byteStream().use { input ->
+                target.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        if (total > 0) {
+                            val percent = (done * 100 / total).toInt()
+                            if (percent != lastPercent) {
+                                lastPercent = percent
+                                onProgress(percent)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        target
     }
-    target
+
+/**
+ * true, если скачанный APK подписан тем же ключом, что установленное приложение.
+ * Иначе Android молча отказывает в установке поверх. До Android 9 проверку не делаем.
+ */
+fun signaturesMatchInstalled(context: Context, apk: File): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return true
+    val pm = context.packageManager
+    val installed = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        .signingInfo?.apkContentsSigners ?: return true
+    val archive = pm.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+        ?: return false
+    val fresh = archive.signingInfo?.apkContentsSigners ?: return false
+    return fresh.any { f -> installed.any { it == f } }
 }
 
 /** Открывает системный установщик для скачанного APK. Нужно разрешение «Установка неизвестных приложений». */

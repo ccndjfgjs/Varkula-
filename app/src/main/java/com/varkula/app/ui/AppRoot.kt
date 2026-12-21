@@ -3,6 +3,7 @@
 package com.varkula.app.ui
 
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.LinearProgressIndicator
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -117,6 +118,9 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
     }
 
     val update by vm.availableUpdate.collectAsState()
+    val updateProgress by vm.updateProgress.collectAsState()
+    val updateStatus by vm.updateStatus.collectAsState()
+    val updateBusy by vm.updateBusy.collectAsState()
     update?.let { rel ->
         AlertDialog(
             onDismissRequest = { vm.dismissUpdate() },
@@ -124,10 +128,26 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
             text = {
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                     Text(rel.notes.ifBlank { "Описание изменений не указано." }, style = MaterialTheme.typography.bodyMedium)
+                    if (updateProgress != null) {
+                        Spacer(Modifier.height(12.dp))
+                        LinearProgressIndicator(
+                            progress = { (updateProgress ?: 0) / 100f },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text("Скачано $updateProgress%", style = MaterialTheme.typography.bodySmall)
+                    }
+                    updateStatus?.let {
+                        Spacer(Modifier.height(12.dp))
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
                 }
             },
-            confirmButton = { TextButton(onClick = { vm.installUpdate(rel) }) { Text("Обновить") } },
-            dismissButton = { TextButton(onClick = { vm.dismissUpdate() }) { Text("Позже") } },
+            confirmButton = {
+                TextButton(onClick = { vm.installUpdate(rel) }, enabled = !updateBusy) { Text("Обновить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.dismissUpdate() }, enabled = !updateBusy) { Text("Позже") }
+            },
         )
     }
 

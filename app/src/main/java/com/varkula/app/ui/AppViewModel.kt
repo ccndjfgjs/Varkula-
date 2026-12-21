@@ -29,6 +29,7 @@ import com.varkula.app.BuildConfig
 import com.varkula.app.net.LlmClient
 import com.varkula.app.net.ReleaseInfo
 import com.varkula.app.net.downloadApk
+import com.varkula.app.net.signaturesMatchInstalled
 import com.varkula.app.net.fetchLatestRelease
 import com.varkula.app.net.installIntent
 import com.varkula.app.net.isNewerVersion
@@ -84,6 +85,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val availableUpdate = MutableStateFlow<ReleaseInfo?>(null)
     /** Статус ручной проверки и загрузки обновления для экрана настроек. */
     val updateStatus = MutableStateFlow<String?>(null)
+    /** Прогресс скачивания обновления в процентах; null, когда не скачиваем. */
+    val updateProgress = MutableStateFlow<Int?>(null)
+    /** true, пока идёт скачивание или установка: кнопка «Обновить» не нажимается повторно. */
+    val updateBusy = MutableStateFlow(false)
+    /** Уже скачанный APK, чтобы после выдачи разрешения не качать 700 МБ заново. */
+    private var downloaded: Pair<String, File>? = null
 
     init {
         checkForUpdates(manual = false)
@@ -115,23 +122,46 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         availableUpdate.value = null
     }
 
-    /** Скачивает APK и открывает системный установщик. Без разрешения на установку сначала ведёт в настройки. */
+    /**
+     * Скачивает APK и открывает системный установщик. Ход и ошибки видны в диалоге обновления.
+     * Без разрешения «Установка неизвестных приложений» сначала открывает настройки.
+     */
     fun installUpdate(release: ReleaseInfo) {
+        if (updateBusy.value) return
         val app = getApplication<Application>()
         viewModelScope.launch {
+            updateBusy.value = true
             try {
-                updateStatus.value = "Скачиваю обновление ${release.version}…"
-                val apk = downloadApk(app, release)
-                updateStatus.value = null
+                val cached = downloaded?.takeIf { it.first == release.version && it.second.exists() }?.second
+                val apk = cached ?: run {
+                    updateStatus.value = "Скачиваю обновление ${release.version}…"
+                    updateProgress.value = 0
+                    downloadApk(app, release) { updateProgress.value = it }.also {
+                        downloaded = release.version to it
+                    }
+                }
+                updateProgress.value = null
                 if (!app.packageManager.canRequestPackageInstalls()) {
-                    notice.value = "Разрешите установку для Varkula и нажмите «Обновить» ещё раз"
+                    updateStatus.value = "Разрешите установку для Varkula в открывшихся настройках, " +
+                        "затем нажмите «Обновить» ещё раз."
                     app.startActivity(unknownSourcesIntent(app))
                     return@launch
                 }
+                val sameKey = withContext(Dispatchers.IO) { signaturesMatchInstalled(app, apk) }
+                if (!sameKey) {
+                    updateStatus.value = "Установленная версия подписана другим ключом, поверх неё обновление " +
+                        "не ставится. Удалите Varkula один раз и установите APK из релиза. " +
+                        "Вместе с приложением удалятся чаты и ключи, поэтому сначала сохраните нужное."
+                    return@launch
+                }
+                updateStatus.value = null
                 availableUpdate.value = null
                 app.startActivity(installIntent(app, apk))
             } catch (e: Exception) {
                 updateStatus.value = e.message ?: "Не удалось скачать обновление"
+            } finally {
+                updateProgress.value = null
+                updateBusy.value = false
             }
         }
     }
@@ -390,6 +420,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setActiveProvider(id: String) = store.update { it.copy(settings = it.settings.copy(activeProviderId = id)) }
+
+    /** Переключение модели из чата: выбранный провайдер становится активным, у него меняется модель. */
+    fun pickModel(providerId: String, model: String) = store.update { s ->
+        s.copy(
+            providers = s.providers.map { if (it.id == providerId) it.copy(model = model) else it },
+            settings = s.settings.copy(activeProviderId = providerId),
+        )
+    }
 
     // ----- Память -----
 
