@@ -74,6 +74,13 @@ data class MemoryFact(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
+/** Тип базы памяти: обычная (факты в JSON-записи) или SQLite с полнотекстовым FTS4-индексом. */
+@Serializable
+enum class MemoryType(val label: String, val description: String) {
+    PLAIN("Обычная", "Факты хранятся в записи базы (JSON). Поиск по словам перебором — для небольших баз."),
+    SQLITE("SQLite с индексом", "Факты лежат в отдельной таблице SQLite с полнотекстовым FTS4-индексом. Быстрый поиск для больших баз."),
+}
+
 @Serializable
 data class MemoryBase(
     val id: String = newId(),
@@ -81,6 +88,8 @@ data class MemoryBase(
     val facts: List<MemoryFact> = emptyList(),
     /** null — личная база; иначе база проекта. */
     val projectId: String? = null,
+    /** Старые базы без поля читаются как обычные. */
+    val type: MemoryType = MemoryType.PLAIN,
 )
 
 /** Навык — сохранённая процедура, которую агент учитывает в ответах. */

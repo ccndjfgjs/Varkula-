@@ -11,6 +11,7 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * Одна строка = одна сущность (провайдер, проект, чат, база памяти, навык, настройки).
@@ -55,6 +56,35 @@ abstract class VarkulaDatabase : RoomDatabase() {
 
     companion object {
         fun create(context: Context): VarkulaDatabase =
-            Room.databaseBuilder(context, VarkulaDatabase::class.java, "varkula.db").build()
+            Room.databaseBuilder(context, VarkulaDatabase::class.java, "varkula.db")
+                .addCallback(MemoryIndexCallback())
+                .build()
     }
+}
+
+/**
+ * Вспомогательные таблицы памяти для баз типа SQLite с индексом.
+ * Живут вне entities, чтобы не менять версию Room; создаются сырым SQL идемпотентно.
+ */
+class MemoryIndexCallback : RoomDatabase.Callback() {
+    override fun onCreate(db: SupportSQLiteDatabase) = ensureMemoryIndexTables(db)
+    override fun onOpen(db: SupportSQLiteDatabase) = ensureMemoryIndexTables(db)
+}
+
+/** Создаёт таблицу фактов и FTS4-индекс, если их ещё нет. */
+fun ensureMemoryIndexTables(db: SupportSQLiteDatabase) {
+    db.execSQL(
+        "CREATE TABLE IF NOT EXISTS memory_facts (" +
+            "id TEXT PRIMARY KEY NOT NULL, " +
+            "baseId TEXT NOT NULL, " +
+            "position INTEGER NOT NULL, " +
+            "text TEXT NOT NULL, " +
+            "fromAgent INTEGER NOT NULL, " +
+            "createdAt INTEGER NOT NULL)"
+    )
+    db.execSQL("CREATE INDEX IF NOT EXISTS index_memory_facts_baseId ON memory_facts(baseId)")
+    db.execSQL(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS memory_facts_fts USING FTS4(" +
+            "factId, baseId, text, notindexed=factId, notindexed=baseId)"
+    )
 }

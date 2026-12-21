@@ -1,8 +1,11 @@
 package com.varkula.app.data
 
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.varkula.app.model.AppState
 import com.varkula.app.model.Chat
 import com.varkula.app.model.MemoryBase
+import com.varkula.app.model.MemoryFact
+import com.varkula.app.model.MemoryType
 import com.varkula.app.model.ProviderConfig
 import com.varkula.app.model.Project
 import com.varkula.app.model.Settings
@@ -28,6 +31,9 @@ private const val KIND_SETTINGS = "settings"
  * Хранилище состояния поверх Room (SQLite).
  * Чтение — при создании; запись — одной транзакцией в фоновом потоке, по порядку.
  * Если в базе пусто, а рядом лежит старый state.json, он переносится и переименовывается.
+ *
+ * Базы памяти типа SQLITE хранят факты в таблицах memory_facts / memory_facts_fts
+ * (см. MemoryIndexCallback); в JSON-записи records у них остаются только метаданные.
  */
 class Store(private val db: VarkulaDatabase, private val legacyJson: File) {
     private val json = Json {
@@ -42,11 +48,14 @@ class Store(private val db: VarkulaDatabase, private val legacyJson: File) {
     private val flow = MutableStateFlow(runBlocking(Dispatchers.IO) { load() })
     val state: StateFlow<AppState> = flow.asStateFlow()
 
+    private val sql: SupportSQLiteDatabase
+        get() = db.openHelper.writableDatabase
+
     private fun load(): AppState {
         val rows = db.records().all()
         if (rows.isEmpty()) return importLegacy()
         return try {
-            decode(rows)
+            hydrate(decode(rows))
         } catch (e: Exception) {
             writable = false
             AppState()
@@ -57,7 +66,17 @@ class Store(private val db: VarkulaDatabase, private val legacyJson: File) {
         if (!legacyJson.exists()) return AppState()
         return try {
             val old = json.decodeFromString(AppState.serializer(), legacyJson.readText())
-            db.records().replaceAll(toRows(old))
+            val rows = toRows(old)
+            val indexed = indexedFacts(old)
+            try {
+                db.runInTransaction(Runnable {
+                    db.records().replaceAll(rows)
+                    rewriteMemoryIndex(indexed)
+                })
+            } catch (e: Exception) {
+                // Индекс не записался — состояние всё равно переносим, а факты SQLITE-баз оставляем в JSON.
+                db.records().replaceAll(toRows(old, keepSqliteFacts = true))
+            }
             legacyJson.renameTo(File(legacyJson.parentFile, legacyJson.name + ".migrated"))
             old
         } catch (e: Exception) {
@@ -77,7 +96,99 @@ class Store(private val db: VarkulaDatabase, private val legacyJson: File) {
         flow.value = next
         if (!writable) return
         val rows = toRows(next)
-        writer.execute { db.records().replaceAll(rows) }
+        val indexed = indexedFacts(next)
+        writer.execute {
+            try {
+                db.runInTransaction(Runnable {
+                    db.records().replaceAll(rows)
+                    rewriteMemoryIndex(indexed)
+                })
+            } catch (e: Exception) {
+                // Если индекс упал — основные данные сохраняются, а факты SQLITE-баз остаются в JSON, чтобы не потерялись.
+                runCatching { db.records().replaceAll(toRows(next, keepSqliteFacts = true)) }
+            }
+        }
+    }
+
+    /**
+     * Поиск фактов по FTS4-индексу среди баз указанных id.
+     * Возвращает null, если индекс недоступен (ошибка) — тогда вызывающий ищет перебором.
+     */
+    fun searchIndexedFactIds(baseIds: Set<String>, words: List<String>): Set<String>? {
+        if (baseIds.isEmpty() || words.isEmpty()) return emptySet()
+        val match = memoryMatchExpression(words)
+        return try {
+            val rdb = db.openHelper.readableDatabase
+            val found = mutableSetOf<String>()
+            baseIds.forEach { baseId ->
+                rdb.query(
+                    "SELECT factId FROM memory_facts_fts WHERE memory_facts_fts MATCH ? AND baseId = ?",
+                    arrayOf<Any?>(match, baseId),
+                ).use { c ->
+                    while (c.moveToNext()) found.add(c.getString(0))
+                }
+            }
+            found
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun hydrate(s: AppState): AppState {
+        if (s.memoryBases.none { it.type == MemoryType.SQLITE && it.facts.isEmpty() }) return s
+        val grouped = runCatching { readIndexedFacts() }.getOrElse { return s }
+        return s.copy(
+            memoryBases = s.memoryBases.map { b ->
+                if (b.type == MemoryType.SQLITE && b.facts.isEmpty()) {
+                    // Непустые факты в JSON бывают только после сбоя индекса — тогда они свежее таблиц.
+                    val rows = grouped[b.id]
+                    if (!rows.isNullOrEmpty()) b.copy(facts = rows) else b
+                } else {
+                    b
+                }
+            },
+        )
+    }
+
+    private fun readIndexedFacts(): Map<String, List<MemoryFact>> {
+        val result = linkedMapOf<String, MutableList<MemoryFact>>()
+        sql.query("SELECT id, baseId, position, text, fromAgent, createdAt FROM memory_facts ORDER BY baseId, position").use { c ->
+            while (c.moveToNext()) {
+                val id = c.getString(0)
+                val baseId = c.getString(1)
+                val text = c.getString(3)
+                val fromAgent = c.getInt(4) != 0
+                val createdAt = c.getLong(5)
+                result.getOrPut(baseId) { mutableListOf() }
+                    .add(MemoryFact(id = id, text = text, fromAgent = fromAgent, createdAt = createdAt))
+            }
+        }
+        return result
+    }
+
+    private data class IndexedFact(val baseId: String, val position: Int, val fact: MemoryFact)
+
+    private fun indexedFacts(s: AppState): List<IndexedFact> =
+        s.memoryBases.filter { it.type == MemoryType.SQLITE }.flatMap { b ->
+            b.facts.mapIndexed { i, f -> IndexedFact(b.id, i, f) }
+        }
+
+    /** Полная перезапись таблиц индекса в текущей транзакции: чистит удалённые и сконвертированные базы. */
+    private fun rewriteMemoryIndex(facts: List<IndexedFact>) {
+        val db = sql
+        db.execSQL("DELETE FROM memory_facts")
+        db.execSQL("DELETE FROM memory_facts_fts")
+        facts.forEach { item ->
+            val f = item.fact
+            db.execSQL(
+                "INSERT OR REPLACE INTO memory_facts (id, baseId, position, text, fromAgent, createdAt) VALUES (?, ?, ?, ?, ?, ?)",
+                arrayOf<Any?>(f.id, item.baseId, item.position.toLong(), f.text, if (f.fromAgent) 1L else 0L, f.createdAt),
+            )
+            db.execSQL(
+                "INSERT INTO memory_facts_fts (factId, baseId, text) VALUES (?, ?, ?)",
+                arrayOf<Any?>(f.id, item.baseId, f.text.lowercase()),
+            )
+        }
     }
 
     private fun decode(rows: List<RecordEntity>): AppState {
@@ -98,7 +209,7 @@ class Store(private val db: VarkulaDatabase, private val legacyJson: File) {
         )
     }
 
-    private fun toRows(s: AppState): List<RecordEntity> {
+    private fun toRows(s: AppState, keepSqliteFacts: Boolean = false): List<RecordEntity> {
         fun <T> rowsOf(
             kind: String,
             items: List<T>,
@@ -109,10 +220,16 @@ class Store(private val db: VarkulaDatabase, private val legacyJson: File) {
             RecordEntity(kind, id(item), parent(item), i, json.encodeToString(ser, item))
         }
 
+        // Факты SQLITE-баз живут в таблицах индекса, поэтому в JSON-записи они пустые.
+        val memoryRows = s.memoryBases.mapIndexed { i, b ->
+            val stored = if (b.type == MemoryType.SQLITE && !keepSqliteFacts) b.copy(facts = emptyList()) else b
+            RecordEntity(KIND_MEMORY, b.id, b.projectId, i, json.encodeToString(MemoryBase.serializer(), stored))
+        }
+
         return rowsOf(KIND_PROVIDER, s.providers, ProviderConfig.serializer(), { it.id }, { null }) +
             rowsOf(KIND_PROJECT, s.projects, Project.serializer(), { it.id }, { null }) +
             rowsOf(KIND_CHAT, s.chats, Chat.serializer(), { it.id }, { it.projectId }) +
-            rowsOf(KIND_MEMORY, s.memoryBases, MemoryBase.serializer(), { it.id }, { it.projectId }) +
+            memoryRows +
             rowsOf(KIND_SKILL, s.skills, Skill.serializer(), { it.id }, { null }) +
             listOf(RecordEntity(KIND_SETTINGS, "settings", null, 0, json.encodeToString(Settings.serializer(), s.settings)))
     }

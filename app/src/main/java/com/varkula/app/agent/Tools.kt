@@ -2,9 +2,11 @@ package com.varkula.app.agent
 
 import com.varkula.app.browser.BrowserController
 import com.varkula.app.data.Store
+import com.varkula.app.data.memoryQueryWords
 import com.varkula.app.files.WorkspaceFs
 import com.varkula.app.model.MemoryBase
 import com.varkula.app.model.MemoryFact
+import com.varkula.app.model.MemoryType
 import com.varkula.app.model.Project
 import com.varkula.app.model.Skill
 import com.varkula.app.model.newId
@@ -134,18 +136,38 @@ fun buildTools(): List<Tool> = listOf(
         "memory_search", "Найти факты в базах памяти проекта и чата. Ищет по словам запроса: факт подходит, если содержит хотя бы одно слово, сначала идут факты с большим числом совпадений.", Risk.READ,
         schema(Triple("query", "string", "Слова для поиска"), required = listOf("query")),
     ) { a, c ->
-        val words = a.str("query").lowercase().split(Regex("[\\s,.;:!?]+")).filter { it.length >= 2 }.distinct()
+        val words = memoryQueryWords(a.str("query"))
         require(words.isNotEmpty()) { "Запрос пустой: укажите хотя бы одно слово" }
         val all = c.store.state.value.memoryBases
         val attached = (c.project?.memoryBaseIds.orEmpty() + c.chatBaseIds).toSet()
         // Если ни одна база не подключена, ищем по всем — как и раньше для чатов без проекта.
         val bases = if (attached.isEmpty()) all else all.filter { it.id in attached }
         if (bases.isEmpty()) return@tool "Баз памяти нет. Подключите базу к проекту или чату."
+        // Для баз SQLITE кандидатов даёт FTS-индекс; null — индекс недоступен, ищем перебором.
+        val indexed = c.store.searchIndexedFactIds(
+            bases.filter { it.type == MemoryType.SQLITE }.map { it.id }.toSet(),
+            words,
+        )
         val hits = bases.flatMap { b ->
+            val allowed: Set<String>? = when {
+                b.type != MemoryType.SQLITE -> null
+                indexed == null -> null
+                // Индекс пуст, а факты в памяти есть — он мог не собраться: честнее искать перебором.
+                indexed.isEmpty() && b.facts.isNotEmpty() -> null
+                else -> indexed
+            }
             b.facts.mapNotNull { f ->
                 val text = f.text.lowercase()
                 val score = words.count { it in text }
-                if (score > 0) score to "[${b.name}] ${f.text}" else null
+                if (allowed != null) {
+                    if (f.id !in allowed) return@mapNotNull null
+                    // Индекс мог найти факт по префиксу слова, даже если подстрока не совпала.
+                    score.coerceAtLeast(1) to "[${b.name}] ${f.text}"
+                } else if (score > 0) {
+                    score to "[${b.name}] ${f.text}"
+                } else {
+                    null
+                }
             }
         }.sortedByDescending { it.first }.map { it.second }
         if (hits.isEmpty()) {

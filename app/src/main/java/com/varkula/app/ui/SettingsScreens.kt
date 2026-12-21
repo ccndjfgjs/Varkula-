@@ -14,12 +14,15 @@ import android.os.Build
 import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,15 +30,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Camera
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -61,13 +67,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import kotlin.coroutines.cancellation.CancellationException
 import com.varkula.app.model.AppState
 import com.varkula.app.model.AutonomyMode
 import com.varkula.app.model.Protocol
@@ -139,31 +148,12 @@ fun ProvidersScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = n
     }
 
     if (creating) {
-        AlertDialog(
-            onDismissRequest = { creating = false },
-            title = { Text("Добавить провайдера") },
-            text = {
-                Column {
-                    providerPresets().forEach { preset ->
-                        TextButton(
-                            onClick = {
-                                creating = false
-                                editing = preset
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(preset.name) }
-                    }
-                    TextButton(
-                        onClick = {
-                            creating = false
-                            editing = ProviderConfig(name = "", protocol = Protocol.OPENAI_COMPATIBLE, baseUrl = "", model = "")
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Свой провайдер…") }
-                }
+        ProviderPickerDialog(
+            onPick = { picked ->
+                creating = false
+                editing = picked
             },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { creating = false }) { Text("Отмена") } },
+            onDismiss = { creating = false },
         )
     }
 
@@ -204,6 +194,7 @@ private fun ProviderEditor(
     var loadingModels by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var pickerOpen by remember { mutableStateOf(false) }
+    var retryKey by remember { mutableIntStateOf(0) }
 
     val nameError = attempted && name.isBlank()
     val urlValid = baseUrl.trim().startsWith("https://") || baseUrl.trim().startsWith("http://")
@@ -211,19 +202,25 @@ private fun ProviderEditor(
     val modelError = attempted && model.isBlank()
 
     // Как только введены ключ и адрес, подгружаем доступные модели (с паузой, пока пользователь печатает).
-    LaunchedEffect(apiKey.trim(), baseUrl.trim(), protocol) {
+    LaunchedEffect(apiKey.trim(), baseUrl.trim(), protocol, retryKey) {
         models = emptyList()
         loadError = null
+        loadingModels = false
         if (apiKey.isBlank() || !urlValid) return@LaunchedEffect
         delay(700)
         loadingModels = true
         try {
-            models = fetchModels(
+            val list = fetchModels(
                 ProviderConfig(name = name, protocol = protocol, baseUrl = baseUrl.trim(), apiKey = apiKey.trim(), model = model),
             )
+            models = list
+            // Если поле модели пустое или введённой модели нет в списке провайдера — подставляем первую доступную.
+            if (list.isNotEmpty() && (model.isBlank() || model.trim() !in list)) model = list.first()
+            loadingModels = false
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             loadError = e.message ?: "Не удалось загрузить модели"
-        } finally {
             loadingModels = false
         }
     }
@@ -299,15 +296,35 @@ private fun ProviderEditor(
                 )
                 when {
                     loadingModels -> Text("Загружаю список моделей…", style = MaterialTheme.typography.bodySmall)
-                    loadError != null -> Text(loadError.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    models.isNotEmpty() -> OutlinedButton(onClick = { pickerOpen = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Выбрать модель (доступно: ${models.size})")
+                    loadError != null -> Column {
+                        Text(
+                            loadError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        TextButton(onClick = { retryKey++ }) { Text("Повторить") }
+                    }
+                    models.isNotEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Модель: ${model.ifBlank { "не выбрана" }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "Доступно моделей: ${models.size}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = { pickerOpen = true }) { Text("Сменить") }
                     }
                 }
                 OutlinedTextField(
                     value = model,
                     onValueChange = { model = it },
-                    label = { Text("Модель") },
+                    label = { Text(if (models.isNotEmpty()) "Модель (можно ввести вручную)" else "Модель") },
                     singleLine = true,
                     isError = modelError,
                     supportingText = { if (modelError) Text("Укажите модель") },
@@ -353,19 +370,135 @@ private fun ProviderEditor(
 }
 
 @Composable
+private fun ProviderPickerDialog(onPick: (ProviderConfig) -> Unit, onDismiss: () -> Unit) {
+    val presets = remember { providerPresets() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.fillMaxWidth(),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        title = { Text("Добавить провайдера") },
+        text = {
+            LazyColumn(
+                Modifier.heightIn(max = 460.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "custom") {
+                    AppCard(onClick = {
+                        onPick(ProviderConfig(name = "", protocol = Protocol.OPENAI_COMPATIBLE, baseUrl = "", model = ""))
+                    }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ProviderBadge("+")
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text("Свой провайдер…", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Свой адрес API и модель",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Icon(
+                                Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                items(presets, key = { it.id }) { preset ->
+                    AppCard(onClick = { onPick(preset) }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ProviderBadge(preset.name.trim().take(1).uppercase())
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text(
+                                    preset.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "${preset.protocol.label} · ${preset.baseUrl}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+    )
+}
+
+@Composable
+private fun ProviderBadge(letter: String) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            letter,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+    }
+}
+
+@Composable
 private fun ModelPickerDialog(models: List<String>, current: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(models, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) models else models.filter { q in it.lowercase() }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Модель") },
         text = {
-            LazyColumn(Modifier.heightIn(max = 480.dp)) {
-                items(models, key = { it }) { id ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onPick(id) }.padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = id == current, onClick = { onPick(id) })
-                        Text(id, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+            Column(Modifier.heightIn(max = 480.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Поиск модели") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                if (filtered.isEmpty()) {
+                    Text(
+                        "Ничего не найдено",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                } else {
+                    LazyColumn(Modifier.weight(1f, fill = false)) {
+                        items(filtered, key = { it }) { id ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { onPick(id) }.padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = id == current, onClick = { onPick(id) })
+                                Text(
+                                    id,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }

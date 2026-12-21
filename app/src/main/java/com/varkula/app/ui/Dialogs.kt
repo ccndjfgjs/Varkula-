@@ -3,7 +3,10 @@ package com.varkula.app.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Button
@@ -20,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.varkula.app.model.MemoryType
 import com.varkula.app.model.Project
 
 /** Выбор типа нового чата: обычный (без проекта) или внутри проекта. */
@@ -51,21 +55,23 @@ fun NewChatDialog(projects: List<Project>, onPick: (projectId: String?) -> Unit,
     )
 }
 
-/** Название + тип: личная база памяти или база проекта. */
+/** Название + тип хранилища + область: личная база памяти или база проекта. */
 @Composable
 fun ScopedNameDialog(
     title: String,
     projects: List<Project>,
-    onConfirm: (name: String, projectId: String?) -> Unit,
+    initialProjectId: String? = null,
+    onConfirm: (name: String, projectId: String?, type: MemoryType) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf(initialProjectId) }
+    var type by remember { mutableStateOf(MemoryType.PLAIN) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -73,7 +79,23 @@ fun ScopedNameDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text("Тип", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+                Text("Тип базы памяти", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+                MemoryType.entries.forEach { t ->
+                    AppCard(
+                        selected = type == t,
+                        onClick = { type = t },
+                        modifier = Modifier.padding(top = 8.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = type == t, onClick = { type = t })
+                            Column(Modifier.padding(start = 4.dp)) {
+                                Text(t.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(t.description, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+                Text("Куда подключить", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
                 ScopeRow("Личная", "Подключается к чатам вручную (меню «+» → Память для этого чата)", selected == null) { selected = null }
                 projects.forEach { p ->
                     ScopeRow("Проект: ${p.name}", "Подключается к проекту и его чатам", selected == p.id) {
@@ -85,7 +107,7 @@ fun ScopedNameDialog(
         confirmButton = {
             Button(
                 enabled = name.isNotBlank(),
-                onClick = { onConfirm(name.trim(), selected) },
+                onClick = { onConfirm(name.trim(), selected, type) },
             ) { Text("Создать") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },

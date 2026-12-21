@@ -19,6 +19,7 @@ import com.varkula.app.model.Attachment
 import com.varkula.app.model.Chat
 import com.varkula.app.model.MemoryBase
 import com.varkula.app.model.MemoryFact
+import com.varkula.app.model.MemoryType
 import com.varkula.app.model.Project
 import com.varkula.app.model.ProviderConfig
 import com.varkula.app.model.Role
@@ -431,7 +432,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ----- Память -----
 
-    fun upsertMemoryBase(b: MemoryBase) = store.update { s -> s.copy(memoryBases = s.memoryBases.upsertBy(b) { it.id }) }
+    fun upsertMemoryBase(b: MemoryBase) = store.update { s ->
+        s.copy(
+            memoryBases = s.memoryBases.upsertBy(b) { it.id },
+            // База, созданная для проекта, сразу подключается к нему и его чатам; личная — отключается от проектов.
+            projects = s.projects.map { p ->
+                val shouldHave = p.id == b.projectId
+                val has = b.id in p.memoryBaseIds
+                when {
+                    shouldHave && !has -> p.copy(memoryBaseIds = p.memoryBaseIds + b.id)
+                    !shouldHave && has -> p.copy(memoryBaseIds = p.memoryBaseIds - b.id)
+                    else -> p
+                }
+            },
+        )
+    }
+
+    /** Переводит базу памяти в другой тип. Store сам переносит факты в таблицы индекса или обратно в JSON. */
+    fun convertMemoryBase(id: String, to: MemoryType) = store.update { s ->
+        s.copy(memoryBases = s.memoryBases.map { if (it.id == id) it.copy(type = to) else it })
+    }
+
+    /** Пересобирает FTS-индекс по всем SQLITE-базам; возвращает число проиндексированных фактов. */
+    fun rebuildMemoryIndex(): Int {
+        store.update { it }
+        return store.state.value.memoryBases
+            .filter { it.type == MemoryType.SQLITE }
+            .sumOf { it.facts.size }
+    }
 
     fun deleteMemoryBase(id: String) = store.update { s ->
         s.copy(

@@ -226,7 +226,11 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                     onOpenProjects = { go(Screen.PROJECTS) },
                     onNewChat = { newChatOpen = true },
                 )
-                Screen.PROJECTS -> ProjectsScreen(vm, state, onMenu = null, onOpenChat = { go(Screen.CHAT) })
+                Screen.PROJECTS -> ProjectsScreen(
+                    vm, state, onMenu = null,
+                    onOpenChat = { go(Screen.CHAT) },
+                    onOpenMemory = { go(Screen.MEMORY) },
+                )
                 Screen.MEMORY -> MemoryScreen(vm, state, onMenu = null)
                 Screen.MORE -> MoreScreen(onOpen = { go(it) })
                 Screen.CHAT -> ChatScreen(vm, state, currentChatId, onMenu = { go(Screen.CHATS) })
