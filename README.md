@@ -24,17 +24,23 @@ Android-приложение для работы с нейросетями че�
 
 ```mermaid
 flowchart LR
-    UI["ui/<br/>экраны Compose"] --> VM["AppViewModel<br/>связывает UI и сервисы"]
-    VM --> AG["agent/<br/>цикл агента и инструменты"]
-    VM --> VO["voice/<br/>речь"]
+    UI["ui/<br/>экраны Compose — чат, провайдеры и модели, память, обновления"] --> VM["AppViewModel<br/>связывает UI и сервисы"]
+    VM --> AG["agent/<br/>цикл агента и инструменты (AgentRunner, Tools)"]
+    VM --> VO["voice/<br/>речь (VoiceController, CloudTts)"]
     VM --> SC["screen/<br/>захват экрана"]
-    AG --> NET["net/<br/>клиент API"]
-    AG --> FS["files/<br/>рабочие папки"]
-    AG --> BR["browser/<br/>GeckoView"]
-    AG --> ST["data/Store<br/>состояние"]
+    VM --> MC["net/ModelCatalog<br/>список моделей по API-ключу"]
+    VM --> AU["net/AppUpdater<br/>проверка релиза, скачивание APK"]
+    AG --> LC["net/LlmClient<br/>SSE-потоки, инструменты, рассуждение"]
+    AG --> WS["agent/WebSearch<br/>поиск в интернете"]
+    AG --> FS["files/<br/>рабочие папки (WorkspaceFs)"]
+    AG --> BR["browser/<br/>браузер GeckoView"]
+    AG --> ST["data/Store<br/>состояние и базы памяти"]
     VM --> ST
-    ST --> DB[("Room / SQLite")]
-    NET --> API(["API провайдеров"])
+    ST --> DB[("data/VarkulaDatabase<br/>Room / SQLite + FTS4")]
+    DB --> MI["data/MemoryIndex<br/>слова запроса и MATCH-выражение"]
+    LC --> API(["API провайдеров"])
+    MC -.-> API
+    AU -.-> GH(["GitHub Releases"])
     MD["model/<br/>модели данных"] -.-> UI
     MD -.-> AG
     MD -.-> ST
