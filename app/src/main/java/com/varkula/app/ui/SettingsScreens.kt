@@ -77,6 +77,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import kotlin.coroutines.cancellation.CancellationException
+import androidx.annotation.StringRes
+import com.varkula.app.R
+import androidx.compose.ui.res.stringResource
+import com.varkula.app.i18n.AppLocale
+import com.varkula.app.i18n.UiLanguage
 import com.varkula.app.model.AppState
 import com.varkula.app.model.AutonomyMode
 import com.varkula.app.model.Protocol
@@ -96,23 +101,23 @@ fun ProvidersScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = n
     var creating by remember { mutableStateOf(false) }
 
     ScreenScaffold(
-        "Провайдеры API",
+        stringResource(R.string.nav_providers),
         onMenu,
         actions = {
-            IconButton(onClick = { creating = true }) { Icon(Icons.Default.Add, contentDescription = "Добавить") }
+            IconButton(onClick = { creating = true }) { Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add)) }
         },
     ) {
         Text(
-            "Ключи хранятся только на этом устройстве. Выберите активного провайдера переключателем слева.",
+            stringResource(R.string.keys_local_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (state.providers.isEmpty()) {
             EmptyState(
                 icon = Icons.Default.Hub,
-                title = "Пока нет провайдеров",
-                text = "Добавьте OpenAI, Claude, Gemini или собственный API-адрес.",
-                actionLabel = "Добавить провайдера",
+                title = stringResource(R.string.no_providers_title),
+                text = stringResource(R.string.no_providers_text),
+                actionLabel = stringResource(R.string.add_provider),
                 onAction = { creating = true },
             )
         } else {
@@ -125,7 +130,7 @@ fun ProvidersScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = n
                             Column(Modifier.weight(1f)) {
                                 Text(p.name, style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "${p.protocol.label} · ${p.model}",
+                                    stringResource(R.string.provider_line, stringResource(p.protocol.labelRes), p.model),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -136,9 +141,9 @@ fun ProvidersScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = n
                                     maxLines = 1,
                                 )
                             }
-                            if (active) StatusChip("Активен", SuccessColor)
+                            if (active) StatusChip(stringResource(R.string.active), SuccessColor)
                             IconButton(onClick = { editing = p }) {
-                                Icon(Icons.Default.Edit, contentDescription = "Изменить")
+                                Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.edit))
                             }
                         }
                     }
@@ -200,6 +205,7 @@ private fun ProviderEditor(
     val urlValid = baseUrl.trim().startsWith("https://") || baseUrl.trim().startsWith("http://")
     val urlError = attempted && !urlValid
     val modelError = attempted && model.isBlank()
+    val ctx = LocalContext.current
 
     // Как только введены ключ и адрес, подгружаем доступные модели (с паузой, пока пользователь печатает).
     LaunchedEffect(apiKey.trim(), baseUrl.trim(), protocol, retryKey) {
@@ -220,7 +226,7 @@ private fun ProviderEditor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            loadError = e.message ?: "Не удалось загрузить модели"
+            loadError = e.message ?: ctx.getString(R.string.load_models_failed)
             loadingModels = false
         }
     }
@@ -229,7 +235,7 @@ private fun ProviderEditor(
         onDismissRequest = onDismiss,
         modifier = Modifier.fillMaxWidth(),
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        title = { Text(if (exists) "Провайдер" else "Новый провайдер") },
+        title = { Text(stringResource(if (exists) R.string.provider_edit else R.string.provider_new)) },
         text = {
             Column(
                 Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
@@ -238,22 +244,22 @@ private fun ProviderEditor(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Название") },
+                    label = { Text(stringResource(R.string.name_label)) },
                     singleLine = true,
                     isError = nameError,
-                    supportingText = { if (nameError) Text("Укажите название") },
+                    supportingText = { if (nameError) Text(stringResource(R.string.provide_name)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                Text("Тип API", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.api_type), style = MaterialTheme.typography.labelLarge)
                 Box(Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = { typeMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(protocol.label)
+                        Text(stringResource(protocol.labelRes))
                     }
                     DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
                         Protocol.entries.forEach { p ->
                             DropdownMenuItem(
-                                text = { Text(p.label) },
+                                text = { Text(stringResource(p.labelRes)) },
                                 onClick = {
                                     protocol = p
                                     typeMenu = false
@@ -263,8 +269,8 @@ private fun ProviderEditor(
                     }
                 }
                 Text(
-                    if (protocol == Protocol.ANTHROPIC) "Формат Anthropic Messages (Claude)"
-                    else "Формат OpenAI Chat Completions (OpenAI, Gemini, OpenRouter и др.)",
+                    if (protocol == Protocol.ANTHROPIC) stringResource(R.string.format_anthropic)
+                    else stringResource(R.string.format_openai),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -272,62 +278,62 @@ private fun ProviderEditor(
                 OutlinedTextField(
                     value = baseUrl,
                     onValueChange = { baseUrl = it },
-                    label = { Text("Базовый URL") },
+                    label = { Text(stringResource(R.string.base_url)) },
                     singleLine = true,
                     isError = urlError,
-                    supportingText = { if (urlError) Text("Адрес должен начинаться с https://") },
+                    supportingText = { if (urlError) Text(stringResource(R.string.url_must_https)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it },
-                    label = { Text("API-ключ") },
+                    label = { Text(stringResource(R.string.api_key)) },
                     singleLine = true,
                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
                         IconButton(onClick = { showKey = !showKey }) {
                             Icon(
                                 if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = if (showKey) "Скрыть ключ" else "Показать ключ",
+                                contentDescription = if (showKey) stringResource(R.string.hide_key) else stringResource(R.string.show_key),
                             )
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 when {
-                    loadingModels -> Text("Загружаю список моделей…", style = MaterialTheme.typography.bodySmall)
+                    loadingModels -> Text(stringResource(R.string.loading_models), style = MaterialTheme.typography.bodySmall)
                     loadError != null -> Column {
                         Text(
                             loadError.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
-                        TextButton(onClick = { retryKey++ }) { Text("Повторить") }
+                        TextButton(onClick = { retryKey++ }) { Text(stringResource(R.string.retry)) }
                     }
                     models.isNotEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "Модель: ${model.ifBlank { "не выбрана" }}",
+                                stringResource(R.string.model_selected, model.ifBlank { stringResource(R.string.model_none_selected) }),
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                "Доступно моделей: ${models.size}",
+                                stringResource(R.string.models_available, models.size),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        TextButton(onClick = { pickerOpen = true }) { Text("Сменить") }
+                        TextButton(onClick = { pickerOpen = true }) { Text(stringResource(R.string.change)) }
                     }
                 }
                 OutlinedTextField(
                     value = model,
                     onValueChange = { model = it },
-                    label = { Text(if (models.isNotEmpty()) "Модель (можно ввести вручную)" else "Модель") },
+                    label = { Text(stringResource(if (models.isNotEmpty()) R.string.model_manual else R.string.model_label)) },
                     singleLine = true,
                     isError = modelError,
-                    supportingText = { if (modelError) Text("Укажите модель") },
+                    supportingText = { if (modelError) Text(stringResource(R.string.provide_model)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -347,12 +353,12 @@ private fun ProviderEditor(
                 } else {
                     attempted = true
                 }
-            }) { Text("Сохранить") }
+            }) { Text(stringResource(R.string.save)) }
         },
         dismissButton = {
             Row {
-                if (exists) TextButton(onClick = onDelete) { Text("Удалить") }
-                TextButton(onClick = onDismiss) { Text("Отмена") }
+                if (exists) TextButton(onClick = onDelete) { Text(stringResource(R.string.delete)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
             }
         },
     )
@@ -376,7 +382,7 @@ private fun ProviderPickerDialog(onPick: (ProviderConfig) -> Unit, onDismiss: ()
         onDismissRequest = onDismiss,
         modifier = Modifier.fillMaxWidth(),
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        title = { Text("Добавить провайдера") },
+        title = { Text(stringResource(R.string.add_provider)) },
         text = {
             LazyColumn(
                 Modifier.heightIn(max = 460.dp),
@@ -389,9 +395,9 @@ private fun ProviderPickerDialog(onPick: (ProviderConfig) -> Unit, onDismiss: ()
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             ProviderBadge("+")
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Text("Свой провайдер…", style = MaterialTheme.typography.titleMedium)
+                                Text(stringResource(R.string.custom_provider), style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "Свой адрес API и модель",
+                                    stringResource(R.string.custom_provider_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -416,7 +422,7 @@ private fun ProviderPickerDialog(onPick: (ProviderConfig) -> Unit, onDismiss: ()
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    "${preset.protocol.label} · ${preset.baseUrl}",
+                                    stringResource(R.string.provider_line, stringResource(preset.protocol.labelRes), preset.baseUrl),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -434,7 +440,7 @@ private fun ProviderPickerDialog(onPick: (ProviderConfig) -> Unit, onDismiss: ()
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -464,13 +470,13 @@ private fun ModelPickerDialog(models: List<String>, current: String, onPick: (St
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Модель") },
+        title = { Text(stringResource(R.string.model_label)) },
         text = {
             Column(Modifier.heightIn(max = 480.dp)) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    label = { Text("Поиск модели") },
+                    label = { Text(stringResource(R.string.search_model)) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -478,7 +484,7 @@ private fun ModelPickerDialog(models: List<String>, current: String, onPick: (St
                 Spacer(Modifier.height(8.dp))
                 if (filtered.isEmpty()) {
                     Text(
-                        "Ничего не найдено",
+                        stringResource(R.string.nothing_found),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 12.dp),
@@ -503,21 +509,26 @@ private fun ModelPickerDialog(models: List<String>, current: String, onPick: (St
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
     )
 }
 
 // ---------- Разрешения ----------
 
-private data class PermItem(val permission: String, val title: String, val description: String, val icon: ImageVector)
+private data class PermItem(
+    val permission: String,
+    @StringRes val titleRes: Int,
+    @StringRes val descriptionRes: Int,
+    val icon: ImageVector,
+)
 
 private fun permissionItems(): List<PermItem> {
     val media = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
     return listOf(
-        PermItem(Manifest.permission.RECORD_AUDIO, "Микрофон", "Голосовой ввод и голосовой режим", Icons.Default.Mic),
-        PermItem(Manifest.permission.CAMERA, "Камера", "Съёмка фото для вложения в чат", Icons.Default.Camera),
-        PermItem(media, "Фото и медиа", "Доступ к галерее. Выбор через системный пикер работает и без него", Icons.Default.Photo),
-        PermItem(Manifest.permission.POST_NOTIFICATIONS, "Уведомления", "Сообщения о завершении долгих задач агента", Icons.Default.Notifications),
+        PermItem(Manifest.permission.RECORD_AUDIO, R.string.perm_mic, R.string.perm_mic_desc, Icons.Default.Mic),
+        PermItem(Manifest.permission.CAMERA, R.string.perm_camera, R.string.perm_camera_desc, Icons.Default.Camera),
+        PermItem(media, R.string.perm_media, R.string.perm_media_desc, Icons.Default.Photo),
+        PermItem(Manifest.permission.POST_NOTIFICATIONS, R.string.perm_notifications, R.string.perm_notifications_desc, Icons.Default.Notifications),
     )
 }
 
@@ -530,9 +541,9 @@ fun PermissionsScreen(onMenu: (() -> Unit)? = null) {
     }
     val rows = remember(refresh) { permissionItems().map { it to ctx.has(it.permission) } }
 
-    ScreenScaffold("Разрешения", onMenu, scroll = true) {
+    ScreenScaffold(stringResource(R.string.nav_permissions), onMenu, scroll = true) {
         Text(
-            "Разрешения запрашиваются только для функций, которыми вы пользуетесь. Файлы агента хранятся в приватной папке приложения.",
+            stringResource(R.string.permissions_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -542,22 +553,22 @@ fun PermissionsScreen(onMenu: (() -> Unit)? = null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(item.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Text(item.title, style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(item.titleRes), style = MaterialTheme.typography.titleMedium)
                             Text(
-                                item.description,
+                                stringResource(item.descriptionRes),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         StatusChip(
-                            if (granted) "Выдано" else "Не выдано",
+                            stringResource(if (granted) R.string.granted else R.string.not_granted),
                             if (granted) SuccessColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     if (!granted) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = { openAppSettings(ctx) }) { Text("Настройки") }
-                            Button(onClick = { launcher.launch(arrayOf(item.permission)) }) { Text("Запросить") }
+                            TextButton(onClick = { openAppSettings(ctx) }) { Text(stringResource(R.string.open_settings)) }
+                            Button(onClick = { launcher.launch(arrayOf(item.permission)) }) { Text(stringResource(R.string.request)) }
                         }
                     }
                 }
@@ -577,13 +588,14 @@ private fun openAppSettings(ctx: android.content.Context) {
 
 @Composable
 fun SettingsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null) {
-    ScreenScaffold("Настройки", onMenu, scroll = true) {
+    val ctx = LocalContext.current
+    ScreenScaffold(stringResource(R.string.nav_settings), onMenu, scroll = true) {
         GeneralFolderCard(vm, state)
         UpdateCard(vm)
         AppCard {
-            Text("Режим автономии", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.autonomy_mode), style = MaterialTheme.typography.titleMedium)
             Text(
-                "Насколько самостоятельно агент действует без вашего подтверждения.",
+                stringResource(R.string.autonomy_mode_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -593,9 +605,9 @@ fun SettingsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = nu
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = selected, onClick = { vm.updateSettings { it.copy(autonomy = m) } })
                         Column(Modifier.padding(start = 8.dp)) {
-                            Text(m.label, style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(m.labelRes), style = MaterialTheme.typography.titleSmall)
                             Text(
-                                m.description,
+                                stringResource(m.descriptionRes),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -606,18 +618,18 @@ fun SettingsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = nu
         }
 
         AppCard {
-            Text("Уровень рассуждения по умолчанию", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.reasoning_default), style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ReasoningLevel.entries.forEach { lvl ->
                     FilterChip(
                         selected = state.settings.reasoning == lvl,
                         onClick = { vm.updateSettings { it.copy(reasoning = lvl) } },
-                        label = { Text(lvl.label) },
+                        label = { Text(stringResource(lvl.labelRes)) },
                     )
                 }
             }
             Text(
-                "Можно изменить и во время чата. Для моделей без поддержки рассуждения параметр игнорируется.",
+                stringResource(R.string.reasoning_default_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -626,9 +638,9 @@ fun SettingsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = nu
         AppCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Озвучивать ответы", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.voice_replies), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "В голосовом режиме ответы читаются вслух",
+                        stringResource(R.string.voice_replies_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -641,16 +653,16 @@ fun SettingsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = nu
         }
 
         AppCard {
-            Text("Движок озвучки", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.tts_engine), style = MaterialTheme.typography.titleMedium)
             TtsEngine.entries.forEach { e ->
                 val selected = state.settings.ttsEngine == e
                 AppCard(selected = selected, onClick = { vm.updateSettings { it.copy(ttsEngine = e) } }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = selected, onClick = { vm.updateSettings { it.copy(ttsEngine = e) } })
                         Column(Modifier.padding(start = 8.dp)) {
-                            Text(e.label, style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(e.labelRes), style = MaterialTheme.typography.titleSmall)
                             Text(
-                                e.description,
+                                stringResource(e.descriptionRes),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -662,16 +674,41 @@ fun SettingsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = nu
                 OutlinedTextField(
                     value = state.settings.googleTtsKey,
                     onValueChange = { v -> vm.updateSettings { it.copy(googleTtsKey = v.trim()) } },
-                    label = { Text("API-ключ Google Cloud") },
+                    label = { Text(stringResource(R.string.google_tts_key)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    "Нужен ключ с включённым Cloud Text-to-Speech. Если сервис недоступен, озвучка переключается на системный голос.",
+                    stringResource(R.string.google_tts_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+
+        AppCard {
+            Text(stringResource(R.string.language), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.language_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            UiLanguage.entries.forEach { lang ->
+                val selected = state.settings.uiLanguage == lang
+                AppCard(selected = selected, onClick = {
+                    vm.updateSettings { it.copy(uiLanguage = lang) }
+                    // Применяем язык сразу: пересоздаём Activity с новой локализацией.
+                    AppLocale.findActivity(ctx)?.recreate()
+                }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = selected, onClick = {
+                            vm.updateSettings { it.copy(uiLanguage = lang) }
+                            AppLocale.findActivity(ctx)?.recreate()
+                        })
+                        Text(stringResource(lang.labelRes), style = MaterialTheme.typography.titleSmall)
+                    }
+                }
             }
         }
     }
@@ -692,16 +729,18 @@ private fun GeneralFolderCard(vm: AppViewModel, state: AppState) {
         }
     }
     AppCard {
-        Text("Папка для чатов без проекта", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.general_folder), style = MaterialTheme.typography.titleMedium)
         Text(
             folder?.let { DocumentFile.fromTreeUri(ctx, Uri.parse(it))?.name }
-                ?: "Не выбрана: файлы агента лежат во внутренней папке приложения.",
+                ?: stringResource(R.string.general_folder_none),
             style = MaterialTheme.typography.bodySmall,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { picker.launch(null) }) { Text(if (folder == null) "Выбрать папку" else "Сменить") }
+            OutlinedButton(onClick = { picker.launch(null) }) {
+                Text(stringResource(if (folder == null) R.string.choose_folder else R.string.change))
+            }
             if (folder != null) {
-                TextButton(onClick = { vm.updateSettings { it.copy(generalFolderUri = null) } }) { Text("Сбросить") }
+                TextButton(onClick = { vm.updateSettings { it.copy(generalFolderUri = null) } }) { Text(stringResource(R.string.reset)) }
             }
         }
     }
@@ -712,12 +751,12 @@ private fun GeneralFolderCard(vm: AppViewModel, state: AppState) {
 private fun UpdateCard(vm: AppViewModel) {
     val status by vm.updateStatus.collectAsState()
     AppCard {
-        Text("Обновления", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.updates), style = MaterialTheme.typography.titleMedium)
         Text(
-            "Версия ${com.varkula.app.BuildConfig.VERSION_NAME}. Приложение само проверяет релизы при запуске.",
+            stringResource(R.string.version_line, com.varkula.app.BuildConfig.VERSION_NAME),
             style = MaterialTheme.typography.bodySmall,
         )
         status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        OutlinedButton(onClick = { vm.checkForUpdates(manual = true) }) { Text("Проверить обновления") }
+        OutlinedButton(onClick = { vm.checkForUpdates(manual = true) }) { Text(stringResource(R.string.check_updates)) }
     }
 }

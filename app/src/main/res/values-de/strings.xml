@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Navigation -->
+    <string name="nav_chats">Chats</string>
+    <string name="nav_projects">Projekte</string>
+    <string name="nav_memory">Gedächtnis</string>
+    <string name="nav_more">Mehr</string>
+    <string name="nav_chat">Chat</string>
+    <string name="nav_skills">Fähigkeiten</string>
+    <string name="nav_providers">API-Anbieter</string>
+    <string name="nav_files">Agent-Dateien</string>
+    <string name="nav_browser">Browser</string>
+    <string name="nav_permissions">Berechtigungen</string>
+    <string name="nav_settings">Einstellungen</string>
+
+    <!-- Allgemein -->
+    <string name="back">Zurück</string>
+    <string name="create">Erstellen</string>
+    <string name="cancel">Abbrechen</string>
+    <string name="done">Fertig</string>
+    <string name="save">Speichern</string>
+    <string name="delete">Löschen</string>
+    <string name="close">Schließen</string>
+    <string name="name_label">Name</string>
+    <string name="menu">Menü</string>
+    <string name="retry">Wiederholen</string>
+    <string name="change">Ändern</string>
+    <string name="active">Aktiv</string>
+    <string name="edit">Bearbeiten</string>
+
+    <!-- App-Update -->
+    <string name="update_available">Version %1$s ist verfügbar</string>
+    <string name="update_notes_missing">Keine Versionshinweise vorhanden.</string>
+    <string name="update_downloaded">Heruntergeladen %1$d%%</string>
+    <string name="update_now">Aktualisieren</string>
+    <string name="update_later">Später</string>
+    <string name="update_checking">Suche nach Updates…</string>
+    <string name="update_no_releases">Noch keine veröffentlichten Releases</string>
+    <string name="update_latest">Die neueste Version (%1$s) ist installiert</string>
+    <string name="update_check_failed">Update-Suche fehlgeschlagen</string>
+    <string name="update_downloading">Lade Update %1$s herunter…</string>
+    <string name="update_allow_install">Erlauben Sie die Installation für Varkula in den geöffneten Einstellungen und tippen Sie erneut auf „Aktualisieren“.</string>
+    <string name="update_signature_mismatch">Die installierte Version ist mit einem anderen Schlüssel signiert, ein Update kann nicht darüber installiert werden. Deinstallieren Sie Varkula einmal und installieren Sie die APK aus dem Release. Beim Löschen gehen Chats und Schlüssel verloren — sichern Sie zuerst, was Sie brauchen.</string>
+    <string name="update_download_failed">Update-Download fehlgeschlagen</string>
+
+    <!-- Benachrichtigungen -->
+    <string name="wait_agent">Warten Sie auf die Antwort des Agents</string>
+    <string name="shot_not_ready">Bildschirmbild noch nicht bereit: ohne es gesendet</string>
+
+    <!-- Chat -->
+    <string name="chat_title_fallback">Varkula</string>
+    <string name="chat_screen_visible">● Bildschirm ist für das Modell sichtbar</string>
+    <string name="stop">Stopp</string>
+    <string name="attachment_n">Anhang %1$d ✕</string>
+    <string name="attach">Anhängen</string>
+    <string name="photo_video">Fotos und Videos</string>
+    <string name="take_photo">Foto aufnehmen</string>
+    <string name="file">Datei</string>
+    <string name="stop_screen_share">Teilen beenden</string>
+    <string name="screen_share">Bildschirm teilen</string>
+    <string name="end_call">Anruf beenden</string>
+    <string name="call_voice_mode">Anruf (Sprachmodus)</string>
+    <string name="clear_context">Kontext leeren</string>
+    <string name="memory_for_chat">Gedächtnis für diesen Chat</string>
+    <string name="message_hint">Nachricht</string>
+    <string name="send">Senden</string>
+    <string name="no_provider">Kein Anbieter: fügen Sie einen unter „Mehr“ hinzu</string>
+    <string name="reasoning">Reasoning</string>
+    <string name="mode">Modus</string>
+    <string name="voice_mode">Sprachmodus</string>
+    <string name="how_can_i_help">Wie kann ich helfen?</string>
+    <string name="copy_answer">Antwort kopieren</string>
+    <string name="stop_speaking">Vorlesen stoppen</string>
+    <string name="speak_answer">Antwort vorlesen</string>
+    <string name="tool_result_title">Ergebnis: %1$s</string>
+    <string name="tool_result_default">Werkzeug</string>
+    <string name="thinking">Varkula denkt nach…</string>
+    <string name="thinking_block">Denkt nach…</string>
+    <string name="approval_title">Der Agent möchte eine Aktion ausführen</string>
+    <string name="approve">Erlauben</string>
+    <string name="reject">Ablehnen</string>
+
+    <!-- Schrägstrich-Befehle im Eingabefeld -->
+    <string name="slash_clear_title">/clear — Kontext leeren</string>
+    <string name="slash_clear_hint">das Modell vergisst frühere Nachrichten, die Historie bleibt</string>
+    <string name="slash_new_title">/new — Neuer Chat</string>
+    <string name="slash_new_hint">im selben Projekt wie dieser Chat</string>
+    <string name="slash_memory_title">/memory — Gedächtnis für den Chat</string>
+    <string name="slash_memory_hint">nur diesen Chat mit Gedächtnis-Basen verbinden</string>
+    <string name="skills_none">Noch keine Fähigkeiten: erstellen Sie sie unter „Fähigkeiten“</string>
+    <string name="skill_not_found">Keine Fähigkeit mit diesem Namen</string>
+    <string name="context_cleared">  Kontext geleert  </string>
+
+    <!-- Chats-Liste -->
+    <string name="new_chat">Neuer Chat</string>
+    <string name="no_chats">Noch keine Chats. Tippen Sie auf „+“, um zu starten.</string>
+    <string name="project_">Projekt: %1$s</string>
+    <string name="delete_chat">Chat löschen</string>
+
+    <!-- Auszieh-Menü -->
+    <string name="no_project_group">Ohne Projekt</string>
+    <string name="new_chat_in_project">Neuer Chat im Projekt %1$s</string>
+    <string name="no_chats_in_project">Noch keine Chats</string>
+    <string name="manage_projects">Projekte verwalten</string>
+
+    <!-- Browser -->
+    <string name="browser_address">Adresse</string>
+    <string name="browser_open">Öffnen</string>
+    <string name="browse_self">Ich steuere selbst</string>
+    <string name="browser_agent_waits">Agent wartet. Steuern Sie die Seite per Berührung.</string>
+    <string name="browser_agent_can">Der Agent kann die Seite steuern.</string>
+
+    <!-- API-Anbieter -->
+    <string name="provider_line">%1$s · %2$s</string>
+    <string name="keys_local_note">Schlüssel werden nur auf diesem Gerät gespeichert. Wählen Sie den aktiven Anbieter mit dem Schalter links.</string>
+    <string name="no_providers_title">Noch keine Anbieter</string>
+    <string name="no_providers_text">Fügen Sie OpenAI, Claude, Gemini oder eine eigene API-Adresse hinzu.</string>
+    <string name="add_provider">Anbieter hinzufügen</string>
+    <string name="add">Hinzufügen</string>
+    <string name="provider_edit">Anbieter</string>
+    <string name="provider_new">Neuer Anbieter</string>
+    <string name="provide_name">Namen eingeben</string>
+    <string name="api_type">API-Typ</string>
+    <string name="format_anthropic">Anthropic-Messages-Format (Claude)</string>
+    <string name="format_openai">OpenAI-Chat-Completions-Format (OpenAI, Gemini, OpenRouter u. a.)</string>
+    <string name="base_url">Basis-URL</string>
+    <string name="url_must_https">Die Adresse muss mit https:// beginnen</string>
+    <string name="api_key">API-Schlüssel</string>
+    <string name="hide_key">Schlüssel verbergen</string>
+    <string name="show_key">Schlüssel anzeigen</string>
+    <string name="loading_models">Modelle werden geladen…</string>
+    <string name="load_models_failed">Modelle konnten nicht geladen werden</string>
+    <string name="model_selected">Modell: %1$s</string>
+    <string name="model_none_selected">nicht ausgewählt</string>
+    <string name="models_available">Verfügbare Modelle: %1$d</string>
+    <string name="model_manual">Modell (oder manuell eingeben)</string>
+    <string name="model_label">Modell</string>
+    <string name="provide_model">Modell eingeben</string>
+    <string name="custom_provider">Eigener Anbieter…</string>
+    <string name="custom_provider_hint">Eigene API-Adresse und eigenes Modell</string>
+    <string name="search_model">Modelle suchen</string>
+    <string name="nothing_found">Nichts gefunden</string>
+    <string name="provider_label">Anbieter</string>
+    <string name="no_api_key_models">Kein API-Schlüssel: Modellliste nicht geladen. Modell manuell eingeben.</string>
+    <string name="model_id">Modell-ID</string>
+    <string name="select">Wählen</string>
+
+    <!-- Berechtigungen -->
+    <string name="permissions_note">Berechtigungen werden nur für Funktionen angefragt, die Sie nutzen. Agent-Dateien liegen im privaten App-Ordner.</string>
+    <string name="perm_mic">Mikrofon</string>
+    <string name="perm_mic_desc">Spracheingabe und Sprachmodus</string>
+    <string name="perm_camera">Kamera</string>
+    <string name="perm_camera_desc">Fotos für den Chat-Anhang aufnehmen</string>
+    <string name="perm_media">Fotos und Medien</string>
+    <string name="perm_media_desc">Galeriezugriff. Die Auswahl über den System-Picker funktioniert auch ohne</string>
+    <string name="perm_notifications">Benachrichtigungen</string>
+    <string name="perm_notifications_desc">Meldungen über abgeschlossene lange Agent-Aufgaben</string>
+    <string name="granted">Erteilt</string>
+    <string name="not_granted">Nicht erteilt</string>
+    <string name="open_settings">Einstellungen</string>
+    <string name="request">Anfragen</string>
+
+    <!-- Einstellungen -->
+    <string name="autonomy_mode">Autonomie-Modus</string>
+    <string name="autonomy_mode_desc">Wie selbstständig der Agent ohne Ihre Bestätigung handelt.</string>
+    <string name="reasoning_default">Standard-Reasoning-Stufe</string>
+    <string name="reasoning_default_hint">Sie können sie auch während eines Chats ändern. Bei Modellen ohne Reasoning wird der Parameter ignoriert.</string>
+    <string name="voice_replies">Antworten vorlesen</string>
+    <string name="voice_replies_desc">Im Sprachmodus werden Antworten vorgelesen</string>
+    <string name="tts_engine">Sprach-Engine</string>
+    <string name="google_tts_key">Google-Cloud-API-Schlüssel</string>
+    <string name="google_tts_hint">Benötigt einen Schlüssel mit aktiviertem Cloud Text-to-Speech. Wenn der Dienst nicht verfügbar ist, fällt die Sprachausgabe auf die Systemstimme zurück.</string>
+    <string name="language">Oberflächensprache</string>
+    <string name="language_desc">Welche Sprache die Oberfläche verwendet.</string>
+    <string name="lang_system">Wie im System</string>
+    <string name="lang_russian">Russisch</string>
+    <string name="lang_english">Englisch</string>
+    <string name="lang_german">Deutsch</string>
+    <string name="general_folder">Ordner für Chats ohne Projekt</string>
+    <string name="general_folder_none">Nicht ausgewählt: Agent-Dateien liegen im privaten App-Ordner.</string>
+    <string name="choose_folder">Ordner wählen</string>
+    <string name="reset">Zurücksetzen</string>
+    <string name="updates">Updates</string>
+    <string name="version_line">Version %1$s. Die App prüft Releases beim Start.</string>
+    <string name="check_updates">Nach Updates suchen</string>
+
+    <!-- Sprachmodus -->
+    <string name="voice_mode_title_fallback">Sprachmodus</string>
+    <string name="interrupt">Unterbrechen</string>
+    <string name="stop_screen">Bildschirm stoppen</string>
+    <string name="screen">Bildschirm</string>
+    <string name="end_voice_call">Beenden</string>
+    <string name="tts_line">Sprachausgabe: %1$s</string>
+    <string name="voice_listening">Höre zu…</string>
+    <string name="voice_thinking">Denke nach…</string>
+    <string name="voice_speaking">Antworte…</string>
+    <string name="voice_pause">Pause</string>
+    <string name="speech_unavailable">Spracherkennung ist auf diesem Gerät nicht verfügbar</string>
+    <string name="speech_retry">Sprache nicht erkannt, versuchen Sie es erneut</string>
+    <string name="speech_error">Spracherkennungsfehler (Code %1$d)</string>
+    <string name="tts_fallback">Google TTS nicht verfügbar, verwende die Systemstimme</string>
+
+    <!-- Dialoge -->
+    <string name="plain_chat">Normaler Chat</string>
+    <string name="plain_chat_hint">Ohne Projekt, in „Chats“ sichtbar</string>
+    <string name="in_project">Im Projekt: %1$s</string>
+    <string name="in_project_hint">Verwendet Anweisungen und Gedächtnis des Projekts</string>
+    <string name="no_projects">Noch keine Projekte. Sie können eines unter „Projekte“ erstellen.</string>
+    <string name="memory_base_type">Typ der Gedächtnis-Basis</string>
+    <string name="where_connect">Wo verbinden</string>
+    <string name="personal">Persönlich</string>
+    <string name="personal_hint">Manuell mit Chats verbunden („+“-Menü → Gedächtnis für diesen Chat)</string>
+    <string name="project_scope">Projekt: %1$s</string>
+    <string name="project_scope_hint">Mit dem Projekt und seinen Chats verbunden</string>
+    <string name="chat_memory_title">Gedächtnis für diesen Chat</string>
+    <string name="no_memory_bases">Noch keine Gedächtnis-Basen. Erstellen Sie sie unter „Gedächtnis“.</string>
+    <string name="in_project_auto">Teil des Projekts</string>
+    <string name="only_this_chat">nur für diesen Chat</string>
+
+    <!-- Protokolle und Optionen (UI-Beschriftungen) -->
+    <string name="protocol_openai">OpenAI-kompatibel</string>
+    <string name="protocol_anthropic">Anthropic</string>
+    <string name="reasoning_off">Aus</string>
+    <string name="reasoning_low">Niedrig</string>
+    <string name="reasoning_medium">Mittel</string>
+    <string name="reasoning_high">Hoch</string>
+    <string name="autonomy_ask_all">Immer fragen</string>
+    <string name="autonomy_ask_all_desc">der Agent fragt vor jeder Aktion, die Daten ändert</string>
+    <string name="autonomy_ask_risky">Bei riskanten fragen</string>
+    <string name="autonomy_ask_risky_desc">der Agent fragt nur vor dem Löschen und vor externen Aktionen</string>
+    <string name="autonomy_auto">Auto</string>
+    <string name="autonomy_auto_desc">der Agent führt alle Aktionen ohne Bestätigung aus</string>
+    <string name="tts_device">Auf dem Gerät</string>
+    <string name="tts_device_desc">System-TextToSpeech, offline nutzbar, wenn die Stimme heruntergeladen ist</string>
+    <string name="tts_google">Google Cloud TTS</string>
+    <string name="tts_google_desc">Cloud-Synthese mit Ihrem API-Schlüssel, höhere Qualität, Internet erforderlich</string>
+    <string name="memory_plain">Normal</string>
+    <string name="memory_plain_desc">Fakten werden im Basis-Datensatz (JSON) gespeichert. Wortuntersuchung per Durchsuchen — für kleine Basen.</string>
+    <string name="memory_sqlite">SQLite mit Index</string>
+    <string name="memory_sqlite_desc">Fakten liegen in einer eigenen SQLite-Tabelle mit Volltext-FTS4-Index. Schnelle Suche für große Basen.</string>
+</resources>

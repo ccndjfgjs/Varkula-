@@ -49,6 +49,9 @@ import com.varkula.app.model.AppState
 import com.varkula.app.model.Chat
 import com.varkula.app.model.Role
 import com.varkula.app.voice.VoicePhase
+import com.varkula.app.R
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
 
 /**
  * Полноэкранный голосовой режим поверх текущего чата.
@@ -73,10 +76,10 @@ fun VoiceOverlay(vm: AppViewModel, state: AppState, chat: Chat?, onClose: () -> 
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Закрыть") }
+                    IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = stringResource(R.string.close)) }
                     Spacer(Modifier.weight(1f))
                     Text(
-                        chat?.title ?: "Голосовой режим",
+                        chat?.title ?: stringResource(R.string.voice_mode_title_fallback),
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -91,7 +94,7 @@ fun VoiceOverlay(vm: AppViewModel, state: AppState, chat: Chat?, onClose: () -> 
 
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    phaseTitle(phase),
+                    stringResource(phaseTitleRes(phase)),
                     style = MaterialTheme.typography.headlineSmall,
                     textAlign = TextAlign.Center,
                 )
@@ -126,19 +129,22 @@ fun VoiceOverlay(vm: AppViewModel, state: AppState, chat: Chat?, onClose: () -> 
                         enabled = phase == VoicePhase.SPEAKING,
                     ) {
                         Icon(Icons.Default.Pause, contentDescription = null)
-                        Text("Перебить", Modifier.padding(start = 6.dp))
+                        Text(stringResource(R.string.interrupt), Modifier.padding(start = 6.dp))
                     }
                     OutlinedButton(onClick = { if (shareOn) ScreenShare.stop(ctx) else ScreenShare.start(ctx) }) {
                         Icon(Icons.Default.Share, contentDescription = null)
-                        Text(if (shareOn) "Стоп экран" else "Экран", Modifier.padding(start = 6.dp))
+                        Text(
+                            if (shareOn) stringResource(R.string.stop_screen) else stringResource(R.string.screen),
+                            Modifier.padding(start = 6.dp),
+                        )
                     }
                     Button(onClick = onClose) {
-                        Text("Завершить")
+                        Text(stringResource(R.string.end_voice_call))
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Озвучка: " + state.settings.ttsEngine.label,
+                    stringResource(R.string.tts_line, stringResource(state.settings.ttsEngine.labelRes)),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -182,9 +188,11 @@ private fun Orb(phase: VoicePhase) {
     }
 }
 
-private fun phaseTitle(phase: VoicePhase): String = when (phase) {
-    VoicePhase.LISTENING -> "Слушаю…"
-    VoicePhase.THINKING -> "Думаю…"
-    VoicePhase.SPEAKING -> "Отвечаю…"
-    VoicePhase.IDLE -> "Пауза"
+/** Подпись фазы голосового режима (ресурс). */
+@StringRes
+private fun phaseTitleRes(phase: VoicePhase): Int = when (phase) {
+    VoicePhase.LISTENING -> R.string.voice_listening
+    VoicePhase.THINKING -> R.string.voice_thinking
+    VoicePhase.SPEAKING -> R.string.voice_speaking
+    VoicePhase.IDLE -> R.string.voice_pause
 }

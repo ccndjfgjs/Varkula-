@@ -28,6 +28,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.varkula.app.model.AppState
 import com.varkula.app.model.Chat
+import com.varkula.app.R
+import androidx.compose.ui.res.stringResource
 
 /**
  * Боковое меню: проекты с их чатами внутри, затем чаты без проекта.
@@ -50,7 +52,7 @@ fun ChatDrawerSheet(
         ) {
             item {
                 Text(
-                    "Varkula",
+                    stringResource(R.string.chat_title_fallback),
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
@@ -68,13 +70,13 @@ fun ChatDrawerSheet(
                     onClick = { onToggle(p.id) },
                     action = {
                         IconButton(onClick = { onNewChat(p.id) }) {
-                            Icon(Icons.Default.Add, contentDescription = "Новый чат в проекте ${p.name}")
+                            Icon(Icons.Default.Add, contentDescription = stringResource(R.string.new_chat_in_project, p.name))
                         }
                     },
                 )
                 if (open) {
                     if (chats.isEmpty()) {
-                        DrawerNote("Чатов пока нет", indent = true)
+                        DrawerNote(stringResource(R.string.no_chats_in_project), indent = true)
                     }
                     chats.forEach { chat ->
                         DrawerChat(chat, selected = chat.id == currentChatId, indent = true, onOpenChat = onOpenChat)
@@ -84,7 +86,7 @@ fun ChatDrawerSheet(
             }
             item {
                 Text(
-                    "Без проекта",
+                    stringResource(R.string.no_project_group),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
@@ -97,13 +99,13 @@ fun ChatDrawerSheet(
             item {
                 Column {
                 DrawerRow(
-                    text = "Новый чат",
+                    text = stringResource(R.string.new_chat),
                     icon = Icons.Default.Chat,
                     bold = false,
                     onClick = { onNewChat(null) },
                 )
                 DrawerRow(
-                    text = "Управлять проектами",
+                    text = stringResource(R.string.manage_projects),
                     icon = Icons.Default.Folder,
                     bold = false,
                     onClick = onOpenProjects,

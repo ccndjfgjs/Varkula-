@@ -25,6 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.varkula.app.model.ProviderConfig
 import com.varkula.app.net.fetchModels
+import com.varkula.app.R
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 
 /** Диалог выбора модели прямо из чата: провайдер, его модели из API и ручной ввод идентификатора. */
 @Composable
@@ -40,6 +43,7 @@ fun ModelSwitchDialog(
     var models by remember { mutableStateOf<List<String>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
 
     // Смена провайдера: подставляем его текущую модель и грузим список моделей по его ключу.
     LaunchedEffect(selectedId) {
@@ -48,7 +52,7 @@ fun ModelSwitchDialog(
         models = emptyList()
         loadError = null
         if (p.apiKey.isBlank()) {
-            loadError = "Нет API-ключа: список моделей не загружен. Введите модель вручную."
+            loadError = ctx.getString(R.string.no_api_key_models)
             return@LaunchedEffect
         }
         loading = true
@@ -56,7 +60,7 @@ fun ModelSwitchDialog(
             val list = fetchModels(p)
             if (selectedId == p.id) models = list
         } catch (e: Exception) {
-            if (selectedId == p.id) loadError = e.message ?: "Не удалось загрузить модели"
+            if (selectedId == p.id) loadError = e.message ?: ctx.getString(R.string.load_models_failed)
         } finally {
             loading = false
         }
@@ -64,10 +68,10 @@ fun ModelSwitchDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Модель") },
+        title = { Text(stringResource(R.string.model_label)) },
         text = {
             LazyColumn(Modifier.heightIn(max = 480.dp)) {
-                item { Text("Провайдер", style = MaterialTheme.typography.labelLarge) }
+                item { Text(stringResource(R.string.provider_label), style = MaterialTheme.typography.labelLarge) }
                 items(providers, key = { it.id }) { p ->
                     Row(
                         Modifier.fillMaxWidth().clickable { selectedId = p.id }.padding(vertical = 6.dp),
@@ -77,10 +81,10 @@ fun ModelSwitchDialog(
                         Text(p.name, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                item { Text("Модель", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp)) }
+                item { Text(stringResource(R.string.model_label), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp)) }
                 val err = loadError
                 if (loading) {
-                    item { Text("Загружаю список моделей…", style = MaterialTheme.typography.bodySmall) }
+                    item { Text(stringResource(R.string.loading_models), style = MaterialTheme.typography.bodySmall) }
                 } else if (err != null) {
                     item { Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 }
@@ -97,7 +101,7 @@ fun ModelSwitchDialog(
                     OutlinedTextField(
                         value = model,
                         onValueChange = { model = it },
-                        label = { Text("Идентификатор модели") },
+                        label = { Text(stringResource(R.string.model_id)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -108,8 +112,8 @@ fun ModelSwitchDialog(
             TextButton(
                 enabled = provider != null && model.isNotBlank(),
                 onClick = { provider?.let { onPick(it, model.trim()) } },
-            ) { Text("Выбрать") }
+            ) { Text(stringResource(R.string.select)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

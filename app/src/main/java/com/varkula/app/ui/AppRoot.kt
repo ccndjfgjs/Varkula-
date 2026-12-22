@@ -7,8 +7,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.varkula.app.R
 import com.varkula.app.screen.ScreenShare
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -72,18 +75,18 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 
-enum class Screen(val title: String) {
-    CHATS("Чаты"),
-    PROJECTS("Проекты"),
-    MEMORY("Память"),
-    MORE("Ещё"),
-    CHAT("Чат"),
-    SKILLS("Навыки"),
-    PROVIDERS("Провайдеры API"),
-    FILES("Файлы агента"),
-    BROWSER("Браузер"),
-    PERMISSIONS("Разрешения"),
-    SETTINGS("Настройки"),
+enum class Screen(@StringRes val titleRes: Int) {
+    CHATS(R.string.nav_chats),
+    PROJECTS(R.string.nav_projects),
+    MEMORY(R.string.nav_memory),
+    MORE(R.string.nav_more),
+    CHAT(R.string.nav_chat),
+    SKILLS(R.string.nav_skills),
+    PROVIDERS(R.string.nav_providers),
+    FILES(R.string.nav_files),
+    BROWSER(R.string.nav_browser),
+    PERMISSIONS(R.string.nav_permissions),
+    SETTINGS(R.string.nav_settings),
 }
 
 /** Корневые вкладки с нижней панелью навигации. */
@@ -124,17 +127,17 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
     update?.let { rel ->
         AlertDialog(
             onDismissRequest = { vm.dismissUpdate() },
-            title = { Text("Доступна версия ${rel.version}") },
+            title = { Text(stringResource(R.string.update_available, rel.version)) },
             text = {
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                    Text(rel.notes.ifBlank { "Описание изменений не указано." }, style = MaterialTheme.typography.bodyMedium)
+                    Text(rel.notes.ifBlank { stringResource(R.string.update_notes_missing) }, style = MaterialTheme.typography.bodyMedium)
                     if (updateProgress != null) {
                         Spacer(Modifier.height(12.dp))
                         LinearProgressIndicator(
                             progress = { (updateProgress ?: 0) / 100f },
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Text("Скачано $updateProgress%", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.update_downloaded, updateProgress ?: 0), style = MaterialTheme.typography.bodySmall)
                     }
                     updateStatus?.let {
                         Spacer(Modifier.height(12.dp))
@@ -143,10 +146,10 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { vm.installUpdate(rel) }, enabled = !updateBusy) { Text("Обновить") }
+                TextButton(onClick = { vm.installUpdate(rel) }, enabled = !updateBusy) { Text(stringResource(R.string.update_now)) }
             },
             dismissButton = {
-                TextButton(onClick = { vm.dismissUpdate() }, enabled = !updateBusy) { Text("Позже") }
+                TextButton(onClick = { vm.dismissUpdate() }, enabled = !updateBusy) { Text(stringResource(R.string.update_later)) }
             },
         )
     }
@@ -205,8 +208,8 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                         NavigationBarItem(
                             selected = screen == s,
                             onClick = { go(s) },
-                            icon = { Icon(screenIcon(s), contentDescription = s.title) },
-                            label = { Text(s.title) },
+                            icon = { Icon(screenIcon(s), contentDescription = stringResource(s.titleRes)) },
+                            label = { Text(stringResource(s.titleRes)) },
                         )
                     }
                 }
@@ -275,7 +278,7 @@ fun ScreenScaffold(
                 title = { Text(title) },
                 navigationIcon = {
                     if (onMenu != null) {
-                        IconButton(onClick = onMenu) { Icon(Icons.Default.ArrowBack, contentDescription = "Назад") }
+                        IconButton(onClick = onMenu) { Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back)) }
                     }
                 },
                 actions = actions,
@@ -306,13 +309,13 @@ fun NameDialog(title: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit
                 value = name,
                 onValueChange = { name = it },
                 singleLine = true,
-                label = { Text("Название") },
+                label = { Text(stringResource(R.string.name_label)) },
             )
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(name.trim()) }, enabled = name.isNotBlank()) { Text("Создать") }
+            TextButton(onClick = { onConfirm(name.trim()) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.create)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 

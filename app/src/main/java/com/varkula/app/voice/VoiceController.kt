@@ -12,12 +12,11 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.varkula.app.R
+import com.varkula.app.i18n.AppLocale
 import com.varkula.app.model.TtsEngine
 import java.io.File
 import java.util.Locale
-
-/** Начало сообщения об отсутствии распознанной речи; по нему голосовой режим перезапускает прослушивание. */
-const val NO_SPEECH = "Речь не распознана"
 
 /** Фаза голосового режима — показывается в оверлее. */
 enum class VoicePhase { IDLE, LISTENING, THINKING, SPEAKING }
@@ -32,6 +31,7 @@ class VoiceController(
     private val context: Context,
     private val onText: (String) -> Unit,
     private val onFail: (String) -> Unit,
+    private val onNoSpeech: (String) -> Unit,
     private val onNotice: (String) -> Unit,
     private val onSpeakDone: () -> Unit,
 ) {
@@ -40,6 +40,11 @@ class VoiceController(
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var player: MediaPlayer? = null
+
+    /** Локализованный контекст для голосовых сообщений. */
+    private val l10n by lazy { AppLocale.localizedContext(context) }
+    private fun str(resId: Int): String = l10n.getString(resId)
+    private fun str(resId: Int, vararg args: Any): String = l10n.getString(resId, *args)
 
     /** Текущее поколение озвучки. Увеличивается при каждой новой озвучке и при остановке. */
     private var generation = 0
@@ -69,7 +74,7 @@ class VoiceController(
 
     fun listen() {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            onFail("Распознавание речи недоступно на этом устройстве")
+            onFail(str(R.string.speech_unavailable))
             return
         }
         stopSpeaking()
@@ -108,7 +113,7 @@ class VoiceController(
                     if (gen != generation) return@post
                     result.onSuccess { playMp3(it, gen) }
                         .onFailure {
-                            onNotice("Google TTS недоступен, озвучиваю системным голосом")
+                            onNotice(str(R.string.tts_fallback))
                             speakDevice(clean, gen)
                         }
                 }
@@ -187,8 +192,8 @@ class VoiceController(
         override fun onError(error: Int) {
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                    onFail("$NO_SPEECH, попробуйте ещё раз")
-                else -> onFail("Ошибка распознавания речи (код $error)")
+                    onNoSpeech(str(R.string.speech_retry))
+                else -> onFail(str(R.string.speech_error, error))
             }
         }
 

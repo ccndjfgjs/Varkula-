@@ -22,8 +22,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.varkula.app.R
 import kotlinx.coroutines.launch
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
@@ -37,7 +39,7 @@ fun BrowserScreen(vm: AppViewModel, onMenu: (() -> Unit)? = null) {
     val scope = rememberCoroutineScope()
     var address by remember(currentUrl) { mutableStateOf(currentUrl.ifEmpty { "https://" }) }
 
-    ScreenScaffold(title = "Браузер", onMenu = onMenu) {
+    ScreenScaffold(title = stringResource(R.string.nav_browser), onMenu = onMenu) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -47,7 +49,7 @@ fun BrowserScreen(vm: AppViewModel, onMenu: (() -> Unit)? = null) {
                 onValueChange = { address = it },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
-                label = { Text("Адрес") },
+                label = { Text(stringResource(R.string.browser_address)) },
             )
             Spacer(Modifier.width(8.dp))
             Button(onClick = {
@@ -55,7 +57,7 @@ fun BrowserScreen(vm: AppViewModel, onMenu: (() -> Unit)? = null) {
                 scope.launch {
                     runCatching { browser.open(url) }.onFailure { vm.notice.value = it.message }
                 }
-            }) { Text("Открыть") }
+            }) { Text(stringResource(R.string.browser_open)) }
         }
 
         Row(
@@ -63,10 +65,10 @@ fun BrowserScreen(vm: AppViewModel, onMenu: (() -> Unit)? = null) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Управляю сам", style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.browse_self), style = MaterialTheme.typography.titleSmall)
                 Text(
-                    if (takeover) "Агент ждёт. Управляйте страницей касанием."
-                    else "Агент может управлять страницей.",
+                    if (takeover) stringResource(R.string.browser_agent_waits)
+                    else stringResource(R.string.browser_agent_can),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

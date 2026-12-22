@@ -32,6 +32,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.varkula.app.model.AppState
 import com.varkula.app.model.Chat
+import com.varkula.app.R
+import androidx.compose.ui.res.stringResource
 
 /** Вкладка «Чаты»: все чаты в одном списке; у чатов проекта указано имя проекта. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -49,15 +51,15 @@ fun ChatsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Varkula") },
+                title = { Text(stringResource(R.string.chat_title_fallback)) },
                 navigationIcon = {
-                    IconButton(onClick = onOpenDrawer) { Icon(Icons.Default.Menu, contentDescription = "Меню") }
+                    IconButton(onClick = onOpenDrawer) { Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.menu)) }
                 },
             )
         },
         floatingActionButton = {
             FloatingActionButton(onClick = onNewChat) {
-                Icon(Icons.Default.Add, contentDescription = "Новый чат")
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.new_chat))
             }
         },
     ) { pad ->
@@ -69,7 +71,7 @@ fun ChatsScreen(
             if (all.isEmpty()) {
                 item {
                     Text(
-                        "Чатов пока нет. Нажмите «+», чтобы начать.",
+                        stringResource(R.string.no_chats),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -94,7 +96,7 @@ private fun ChatRow(chat: Chat, projectName: String?, onOpen: () -> Unit, onDele
                 Text(chat.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (projectName != null) {
                     Text(
-                        "Проект: $projectName",
+                        stringResource(R.string.project_, projectName),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -109,7 +111,7 @@ private fun ChatRow(chat: Chat, projectName: String?, onOpen: () -> Unit, onDele
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "Удалить чат") }
+            IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.delete_chat)) }
         }
     }
 }
@@ -118,7 +120,7 @@ private fun ChatRow(chat: Chat, projectName: String?, onOpen: () -> Unit, onDele
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MoreScreen(onOpen: (Screen) -> Unit) {
-    Scaffold(topBar = { TopAppBar(title = { Text("Ещё") }) }) { pad ->
+    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.nav_more)) }) }) { pad ->
         Column(
             Modifier.padding(pad).padding(16.dp).fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -131,7 +133,7 @@ fun MoreScreen(onOpen: (Screen) -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(screenIcon(s), contentDescription = null)
                         Spacer(Modifier.width(12.dp))
-                        Text(s.title, style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(s.titleRes), style = MaterialTheme.typography.titleSmall)
                     }
                 }
             }

@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Навигация -->
+    <string name="nav_chats">Чаты</string>
+    <string name="nav_projects">Проекты</string>
+    <string name="nav_memory">Память</string>
+    <string name="nav_more">Ещё</string>
+    <string name="nav_chat">Чат</string>
+    <string name="nav_skills">Навыки</string>
+    <string name="nav_providers">Провайдеры API</string>
+    <string name="nav_files">Файлы агента</string>
+    <string name="nav_browser">Браузер</string>
+    <string name="nav_permissions">Разрешения</string>
+    <string name="nav_settings">Настройки</string>
+
+    <!-- Общие -->
+    <string name="back">Назад</string>
+    <string name="create">Создать</string>
+    <string name="cancel">Отмена</string>
+    <string name="done">Готово</string>
+    <string name="save">Сохранить</string>
+    <string name="delete">Удалить</string>
+    <string name="close">Закрыть</string>
+    <string name="name_label">Название</string>
+    <string name="menu">Меню</string>
+    <string name="retry">Повторить</string>
+    <string name="change">Сменить</string>
+    <string name="active">Активен</string>
+    <string name="edit">Изменить</string>
+
+    <!-- Обновление приложения -->
+    <string name="update_available">Доступна версия %1$s</string>
+    <string name="update_notes_missing">Описание изменений не указано.</string>
+    <string name="update_downloaded">Скачано %1$d%%</string>
+    <string name="update_now">Обновить</string>
+    <string name="update_later">Позже</string>
+    <string name="update_checking">Проверяю обновления…</string>
+    <string name="update_no_releases">Опубликованных релизов пока нет</string>
+    <string name="update_latest">Установлена последняя версия (%1$s)</string>
+    <string name="update_check_failed">Не удалось проверить обновления</string>
+    <string name="update_downloading">Скачиваю обновление %1$s…</string>
+    <string name="update_allow_install">Разрешите установку для Varkula в открывшихся настройках, затем нажмите «Обновить» ещё раз.</string>
+    <string name="update_signature_mismatch">Установленная версия подписана другим ключом, поверх неё обновление не ставится. Удалите Varkula один раз и установите APK из релиза. Вместе с приложением удалятся чаты и ключи, поэтому сначала сохраните нужное.</string>
+    <string name="update_download_failed">Не удалось скачать обновление</string>
+
+    <!-- Уведомления -->
+    <string name="wait_agent">Дождитесь ответа агента</string>
+    <string name="shot_not_ready">Кадр экрана ещё не готов: отправлено без него</string>
+
+    <!-- Чат -->
+    <string name="chat_title_fallback">Varkula</string>
+    <string name="chat_screen_visible">● Экран виден модели</string>
+    <string name="stop">Стоп</string>
+    <string name="attachment_n">Вложение %1$d ✕</string>
+    <string name="attach">Вложить</string>
+    <string name="photo_video">Фото и видео</string>
+    <string name="take_photo">Снять фото</string>
+    <string name="file">Файл</string>
+    <string name="stop_screen_share">Остановить демонстрацию</string>
+    <string name="screen_share">Демонстрация экрана</string>
+    <string name="end_call">Завершить звонок</string>
+    <string name="call_voice_mode">Звонок (голосовой режим)</string>
+    <string name="clear_context">Очистить контекст</string>
+    <string name="memory_for_chat">Память для этого чата</string>
+    <string name="message_hint">Сообщение</string>
+    <string name="send">Отправить</string>
+    <string name="no_provider">Нет провайдера: добавьте в «Ещё»</string>
+    <string name="reasoning">Рассуждение</string>
+    <string name="mode">Режим</string>
+    <string name="voice_mode">Голосовой режим</string>
+    <string name="how_can_i_help">Чем могу помочь?</string>
+    <string name="copy_answer">Копировать ответ</string>
+    <string name="stop_speaking">Остановить озвучку</string>
+    <string name="speak_answer">Озвучить ответ</string>
+    <string name="tool_result_title">Результат: %1$s</string>
+    <string name="tool_result_default">инструмент</string>
+    <string name="thinking">Varkula думает…</string>
+    <string name="thinking_block">Думает…</string>
+    <string name="approval_title">Агент хочет выполнить действие</string>
+    <string name="approve">Разрешить</string>
+    <string name="reject">Отклонить</string>
+
+    <!-- Слэш-команды в поле ввода -->
+    <string name="slash_clear_title">/clear — Очистить контекст</string>
+    <string name="slash_clear_hint">модель забудет прошлые сообщения, история останется</string>
+    <string name="slash_new_title">/new — Новый чат</string>
+    <string name="slash_new_hint">в том же проекте, что и текущий чат</string>
+    <string name="slash_memory_title">/memory — Память для чата</string>
+    <string name="slash_memory_hint">подключить базы памяти только к этому чату</string>
+    <string name="skills_none">Навыков пока нет: создайте их в разделе «Навыки»</string>
+    <string name="skill_not_found">Нет навыков с таким именем</string>
+    <string name="context_cleared">  Контекст очищен  </string>
+
+    <!-- Список чатов -->
+    <string name="new_chat">Новый чат</string>
+    <string name="no_chats">Чатов пока нет. Нажмите «+», чтобы начать.</string>
+    <string name="project_">Проект: %1$s</string>
+    <string name="delete_chat">Удалить чат</string>
+
+    <!-- Боковое меню -->
+    <string name="no_project_group">Без проекта</string>
+    <string name="new_chat_in_project">Новый чат в проекте %1$s</string>
+    <string name="no_chats_in_project">Чатов пока нет</string>
+    <string name="manage_projects">Управлять проектами</string>
+
+    <!-- Браузер -->
+    <string name="browser_address">Адрес</string>
+    <string name="browser_open">Открыть</string>
+    <string name="browse_self">Управляю сам</string>
+    <string name="browser_agent_waits">Агент ждёт. Управляйте страницей касанием.</string>
+    <string name="browser_agent_can">Агент может управлять страницей.</string>
+
+    <!-- Провайдеры API -->
+    <string name="provider_line">%1$s · %2$s</string>
+    <string name="keys_local_note">Ключи хранятся только на этом устройстве. Выберите активного провайдера переключателем слева.</string>
+    <string name="no_providers_title">Пока нет провайдеров</string>
+    <string name="no_providers_text">Добавьте OpenAI, Claude, Gemini или собственный API-адрес.</string>
+    <string name="add_provider">Добавить провайдера</string>
+    <string name="add">Добавить</string>
+    <string name="provider_edit">Провайдер</string>
+    <string name="provider_new">Новый провайдер</string>
+    <string name="provide_name">Укажите название</string>
+    <string name="api_type">Тип API</string>
+    <string name="format_anthropic">Формат Anthropic Messages (Claude)</string>
+    <string name="format_openai">Формат OpenAI Chat Completions (OpenAI, Gemini, OpenRouter и др.)</string>
+    <string name="base_url">Базовый URL</string>
+    <string name="url_must_https">Адрес должен начинаться с https://</string>
+    <string name="api_key">API-ключ</string>
+    <string name="hide_key">Скрыть ключ</string>
+    <string name="show_key">Показать ключ</string>
+    <string name="loading_models">Загружаю список моделей…</string>
+    <string name="load_models_failed">Не удалось загрузить модели</string>
+    <string name="model_selected">Модель: %1$s</string>
+    <string name="model_none_selected">не выбрана</string>
+    <string name="models_available">Доступно моделей: %1$d</string>
+    <string name="model_manual">Модель (можно ввести вручную)</string>
+    <string name="model_label">Модель</string>
+    <string name="provide_model">Укажите модель</string>
+    <string name="custom_provider">Свой провайдер…</string>
+    <string name="custom_provider_hint">Свой адрес API и модель</string>
+    <string name="search_model">Поиск модели</string>
+    <string name="nothing_found">Ничего не найдено</string>
+    <string name="provider_label">Провайдер</string>
+    <string name="no_api_key_models">Нет API-ключа: список моделей не загружен. Введите модель вручную.</string>
+    <string name="model_id">Идентификатор модели</string>
+    <string name="select">Выбрать</string>
+
+    <!-- Разрешения -->
+    <string name="permissions_note">Разрешения запрашиваются только для функций, которыми вы пользуетесь. Файлы агента хранятся в приватной папке приложения.</string>
+    <string name="perm_mic">Микрофон</string>
+    <string name="perm_mic_desc">Голосовой ввод и голосовой режим</string>
+    <string name="perm_camera">Камера</string>
+    <string name="perm_camera_desc">Съёмка фото для вложения в чат</string>
+    <string name="perm_media">Фото и медиа</string>
+    <string name="perm_media_desc">Доступ к галерее. Выбор через системный пикер работает и без него</string>
+    <string name="perm_notifications">Уведомления</string>
+    <string name="perm_notifications_desc">Сообщения о завершении долгих задач агента</string>
+    <string name="granted">Выдано</string>
+    <string name="not_granted">Не выдано</string>
+    <string name="open_settings">Настройки</string>
+    <string name="request">Запросить</string>
+
+    <!-- Настройки -->
+    <string name="autonomy_mode">Режим автономии</string>
+    <string name="autonomy_mode_desc">Насколько самостоятельно агент действует без вашего подтверждения.</string>
+    <string name="reasoning_default">Уровень рассуждения по умолчанию</string>
+    <string name="reasoning_default_hint">Можно изменить и во время чата. Для моделей без поддержки рассуждения параметр игнорируется.</string>
+    <string name="voice_replies">Озвучивать ответы</string>
+    <string name="voice_replies_desc">В голосовом режиме ответы читаются вслух</string>
+    <string name="tts_engine">Движок озвучки</string>
+    <string name="google_tts_key">API-ключ Google Cloud</string>
+    <string name="google_tts_hint">Нужен ключ с включённым Cloud Text-to-Speech. Если сервис недоступен, озвучка переключается на системный голос.</string>
+    <string name="language">Язык интерфейса</string>
+    <string name="language_desc">Какой язык использовать для интерфейса.</string>
+    <string name="lang_system">Как в системе</string>
+    <string name="lang_russian">Русский</string>
+    <string name="lang_english">Английский</string>
+    <string name="lang_german">Немецкий</string>
+    <string name="general_folder">Папка для чатов без проекта</string>
+    <string name="general_folder_none">Не выбрана: файлы агента лежат во внутренней папке приложения.</string>
+    <string name="choose_folder">Выбрать папку</string>
+    <string name="reset">Сбросить</string>
+    <string name="updates">Обновления</string>
+    <string name="version_line">Версия %1$s. Приложение само проверяет релизы при запуске.</string>
+    <string name="check_updates">Проверить обновления</string>
+
+    <!-- Голосовой режим -->
+    <string name="voice_mode_title_fallback">Голосовой режим</string>
+    <string name="interrupt">Перебить</string>
+    <string name="stop_screen">Стоп экран</string>
+    <string name="screen">Экран</string>
+    <string name="end_voice_call">Завершить</string>
+    <string name="tts_line">Озвучка: %1$s</string>
+    <string name="voice_listening">Слушаю…</string>
+    <string name="voice_thinking">Думаю…</string>
+    <string name="voice_speaking">Отвечаю…</string>
+    <string name="voice_pause">Пауза</string>
+    <string name="speech_unavailable">Распознавание речи недоступно на этом устройстве</string>
+    <string name="speech_retry">Речь не распознана, попробуйте ещё раз</string>
+    <string name="speech_error">Ошибка распознавания речи (код %1$d)</string>
+    <string name="tts_fallback">Google TTS недоступен, озвучиваю системным голосом</string>
+
+    <!-- Диалоги -->
+    <string name="plain_chat">Обычный чат</string>
+    <string name="plain_chat_hint">Без проекта, виден в разделе «Чаты»</string>
+    <string name="in_project">В проекте: %1$s</string>
+    <string name="in_project_hint">Использует инструкции и память проекта</string>
+    <string name="no_projects">Проектов пока нет. Создать можно в разделе «Проекты».</string>
+    <string name="memory_base_type">Тип базы памяти</string>
+    <string name="where_connect">Куда подключить</string>
+    <string name="personal">Личная</string>
+    <string name="personal_hint">Подключается к чатам вручную (меню «+» → Память для этого чата)</string>
+    <string name="project_scope">Проект: %1$s</string>
+    <string name="project_scope_hint">Подключается к проекту и его чатам</string>
+    <string name="chat_memory_title">Память для этого чата</string>
+    <string name="no_memory_bases">Баз памяти пока нет. Создайте их в разделе «Память».</string>
+    <string name="in_project_auto">входит в проект</string>
+    <string name="only_this_chat">только для этого чата</string>
+
+    <!-- Протоколы и параметры (подписи в интерфейсе) -->
+    <string name="protocol_openai">OpenAI-совместимый</string>
+    <string name="protocol_anthropic">Anthropic</string>
+    <string name="reasoning_off">Выкл</string>
+    <string name="reasoning_low">Низкий</string>
+    <string name="reasoning_medium">Средний</string>
+    <string name="reasoning_high">Высокий</string>
+    <string name="autonomy_ask_all">Спрашивать всегда</string>
+    <string name="autonomy_ask_all_desc">агент спрашивает перед любым действием, которое меняет данные</string>
+    <string name="autonomy_ask_risky">Спрашивать для опасных</string>
+    <string name="autonomy_ask_risky_desc">агент спрашивает только перед удалением и внешними действиями</string>
+    <string name="autonomy_auto">Авто</string>
+    <string name="autonomy_auto_desc">агент выполняет все действия без подтверждения</string>
+    <string name="tts_device">На телефоне</string>
+    <string name="tts_device_desc">системный TextToSpeech, работает офлайн, если голос скачан</string>
+    <string name="tts_google">Google Cloud TTS</string>
+    <string name="tts_google_desc">облачный синтез по вашему API-ключу, качество выше, требует интернет</string>
+    <string name="memory_plain">Обычная</string>
+    <string name="memory_plain_desc">Факты хранятся в записи базы (JSON). Поиск по словам перебором — для небольших баз.</string>
+    <string name="memory_sqlite">SQLite с индексом</string>
+    <string name="memory_sqlite_desc">Факты лежат в отдельной таблице SQLite с полнотекстовым FTS4-индексом. Быстрый поиск для больших баз.</string>
+</resources>

@@ -25,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.varkula.app.model.MemoryType
 import com.varkula.app.model.Project
+import com.varkula.app.R
+import androidx.compose.ui.res.stringResource
 
 /** Выбор типа нового чата: обычный (без проекта) или внутри проекта. */
 @Composable
@@ -32,26 +34,26 @@ fun NewChatDialog(projects: List<Project>, onPick: (projectId: String?) -> Unit,
     var selected by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Новый чат") },
+        title = { Text(stringResource(R.string.new_chat)) },
         text = {
             Column {
-                ScopeRow("Обычный чат", "Без проекта, виден в разделе «Чаты»", selected == null) { selected = null }
+                ScopeRow(stringResource(R.string.plain_chat), stringResource(R.string.plain_chat_hint), selected == null) { selected = null }
                 projects.forEach { p ->
-                    ScopeRow("В проекте: ${p.name}", "Использует инструкции и память проекта", selected == p.id) {
+                    ScopeRow(stringResource(R.string.in_project, p.name), stringResource(R.string.in_project_hint), selected == p.id) {
                         selected = p.id
                     }
                 }
                 if (projects.isEmpty()) {
                     Text(
-                        "Проектов пока нет. Создать можно в разделе «Проекты».",
+                        stringResource(R.string.no_projects),
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
             }
         },
-        confirmButton = { Button(onClick = { onPick(selected) }) { Text("Создать") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+        confirmButton = { Button(onClick = { onPick(selected) }) { Text(stringResource(R.string.create)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -75,11 +77,11 @@ fun ScopedNameDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Название") },
+                    label = { Text(stringResource(R.string.name_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text("Тип базы памяти", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+                Text(stringResource(R.string.memory_base_type), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
                 MemoryType.entries.forEach { t ->
                     AppCard(
                         selected = type == t,
@@ -89,16 +91,16 @@ fun ScopedNameDialog(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(selected = type == t, onClick = { type = t })
                             Column(Modifier.padding(start = 4.dp)) {
-                                Text(t.label, style = MaterialTheme.typography.bodyLarge)
-                                Text(t.description, style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(t.labelRes), style = MaterialTheme.typography.bodyLarge)
+                                Text(stringResource(t.descriptionRes), style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
                 }
-                Text("Куда подключить", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-                ScopeRow("Личная", "Подключается к чатам вручную (меню «+» → Память для этого чата)", selected == null) { selected = null }
+                Text(stringResource(R.string.where_connect), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+                ScopeRow(stringResource(R.string.personal), stringResource(R.string.personal_hint), selected == null) { selected = null }
                 projects.forEach { p ->
-                    ScopeRow("Проект: ${p.name}", "Подключается к проекту и его чатам", selected == p.id) {
+                    ScopeRow(stringResource(R.string.project_scope, p.name), stringResource(R.string.project_scope_hint), selected == p.id) {
                         selected = p.id
                     }
                 }
@@ -108,9 +110,9 @@ fun ScopedNameDialog(
             Button(
                 enabled = name.isNotBlank(),
                 onClick = { onConfirm(name.trim(), selected, type) },
-            ) { Text("Создать") }
+            ) { Text(stringResource(R.string.create)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -139,11 +141,11 @@ fun ChatMemoryDialog(
     val project = state.projects.firstOrNull { it.id == chat.projectId }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Память для этого чата") },
+        title = { Text(stringResource(R.string.chat_memory_title)) },
         text = {
             Column {
                 if (state.memoryBases.isEmpty()) {
-                    Text("Баз памяти пока нет. Создайте их в разделе «Память».")
+                    Text(stringResource(R.string.no_memory_bases))
                 }
                 state.memoryBases.forEach { b ->
                     // Базы проекта подключены всегда; остальные выбирает пользователь для этого чата.
@@ -161,7 +163,7 @@ fun ChatMemoryDialog(
                         Column(Modifier.padding(start = 4.dp)) {
                             Text(b.name, style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                if (auto) "входит в проект" else "только для этого чата",
+                                if (auto) stringResource(R.string.in_project_auto) else stringResource(R.string.only_this_chat),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -169,6 +171,6 @@ fun ChatMemoryDialog(
                 }
             }
         },
-        confirmButton = { Button(onClick = onDismiss) { Text("Готово") } },
+        confirmButton = { Button(onClick = onDismiss) { Text(stringResource(R.string.done)) } },
     )
 }

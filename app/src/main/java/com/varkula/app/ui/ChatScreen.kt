@@ -102,6 +102,9 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.HorizontalDivider
 import com.varkula.app.model.Skill
+import com.varkula.app.R
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
 
 @Composable
 fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -> Unit)? = null) {
@@ -180,10 +183,10 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(chat?.title ?: "Varkula", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = { Text(chat?.title ?: stringResource(R.string.chat_title_fallback), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     if (onMenu != null) {
-                        IconButton(onClick = onMenu) { Icon(Icons.Default.ArrowBack, contentDescription = "Назад") }
+                        IconButton(onClick = onMenu) { Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back)) }
                     }
                 },
             )
@@ -201,12 +204,12 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "● Экран виден модели",
+                            stringResource(R.string.chat_screen_visible),
                             Modifier.weight(1f),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )
-                        TextButton(onClick = { ScreenShare.stop(ctx) }) { Text("Стоп") }
+                        TextButton(onClick = { ScreenShare.stop(ctx) }) { Text(stringResource(R.string.stop)) }
                     }
                 }
                 if (uris.isNotEmpty()) {
@@ -214,7 +217,7 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                         uris.forEachIndexed { i, _ ->
                             AssistChip(
                                 onClick = { uris = uris.filterIndexed { j, _ -> j != i } },
-                                label = { Text("Вложение ${i + 1} ✕") },
+                                label = { Text(stringResource(R.string.attachment_n, i + 1)) },
                             )
                         }
                     }
@@ -235,18 +238,18 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                 Row(verticalAlignment = Alignment.Bottom) {
                     Box {
                         IconButton(onClick = { attachMenu = true }) {
-                            Icon(Icons.Default.Add, contentDescription = "Вложить")
+                            Icon(Icons.Default.Add, contentDescription = stringResource(R.string.attach))
                         }
                         DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
                             DropdownMenuItem(
-                                text = { Text("Фото и видео") },
+                                text = { Text(stringResource(R.string.photo_video)) },
                                 onClick = {
                                     attachMenu = false
                                     pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Снять фото") },
+                                text = { Text(stringResource(R.string.take_photo)) },
                                 leadingIcon = { Icon(Icons.Default.CameraAlt, contentDescription = null) },
                                 onClick = {
                                     attachMenu = false
@@ -260,14 +263,14 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Файл") },
+                                text = { Text(stringResource(R.string.file)) },
                                 onClick = {
                                     attachMenu = false
                                     pickDocs.launch(arrayOf("*/*"))
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text(if (shareOn) "Остановить демонстрацию" else "Демонстрация экрана") },
+                                text = { Text(if (shareOn) stringResource(R.string.stop_screen_share) else stringResource(R.string.screen_share)) },
                                 leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
                                 onClick = {
                                     attachMenu = false
@@ -275,7 +278,7 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text(if (voiceMode) "Завершить звонок" else "Звонок (голосовой режим)") },
+                                text = { Text(if (voiceMode) stringResource(R.string.end_call) else stringResource(R.string.call_voice_mode)) },
                                 leadingIcon = { Icon(Icons.Default.Mic, contentDescription = null) },
                                 onClick = {
                                     attachMenu = false
@@ -288,7 +291,7 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                             )
                             HorizontalDivider()
                             DropdownMenuItem(
-                                text = { Text("Очистить контекст") },
+                                text = { Text(stringResource(R.string.clear_context)) },
                                 leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
                                 onClick = {
                                     attachMenu = false
@@ -296,7 +299,7 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Память для этого чата") },
+                                text = { Text(stringResource(R.string.memory_for_chat)) },
                                 leadingIcon = { Icon(Icons.Default.Storage, contentDescription = null) },
                                 onClick = {
                                     attachMenu = false
@@ -309,7 +312,7 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                         value = input,
                         onValueChange = { input = it },
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text("Сообщение") },
+                        placeholder = { Text(stringResource(R.string.message_hint)) },
                         maxLines = 6,
                         shape = RoundedCornerShape(24.dp),
                     )
@@ -321,7 +324,7 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                             uris = emptyList()
                         },
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Отправить")
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send))
                     }
                 }
             }
@@ -340,22 +343,22 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                     onClick = { if (state.providers.isNotEmpty()) modelDialog = true },
                     label = {
                         Text(
-                            activeProvider?.let { "${it.name} · ${it.model}" } ?: "Нет провайдера: добавьте в «Ещё»",
+                            activeProvider?.let { "${it.name} · ${it.model}" } ?: stringResource(R.string.no_provider),
                             maxLines = 1,
                         )
                     },
                 )
 
                 ChoiceChip(
-                    label = "Рассуждение",
+                    label = stringResource(R.string.reasoning),
                     value = state.settings.reasoning,
-                    options = ReasoningLevel.entries.map { it to it.label },
+                    options = ReasoningLevel.entries.map { it to stringResource(it.labelRes) },
                 ) { lvl -> vm.updateSettings { it.copy(reasoning = lvl) } }
 
                 ChoiceChip(
-                    label = "Режим",
+                    label = stringResource(R.string.mode),
                     value = state.settings.autonomy,
-                    options = AutonomyMode.entries.map { it to it.label },
+                    options = AutonomyMode.entries.map { it to stringResource(it.labelRes) },
                 ) { mode -> vm.updateSettings { it.copy(autonomy = mode) } }
 
                 FilterChip(
@@ -367,7 +370,7 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                             else -> voiceLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         }
                     },
-                    label = { Text("Голосовой режим") },
+                    label = { Text(stringResource(R.string.voice_mode)) },
                     leadingIcon = { Icon(Icons.Default.Mic, contentDescription = null) },
                 )
             }
@@ -388,7 +391,7 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
 
             if (chat == null || chat.messages.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text("Чем могу помочь?", style = MaterialTheme.typography.headlineMedium)
+                    Text(stringResource(R.string.how_can_i_help), style = MaterialTheme.typography.headlineMedium)
                 }
             } else {
                 LazyColumn(
@@ -459,13 +462,13 @@ private fun MessageItem(m: ChatMessage, speaking: Boolean, onSpeak: (String) -> 
             if (m.text.isNotBlank() && !m.isError) {
                 Row {
                     IconButton(onClick = { clipboard.setText(AnnotatedString(m.text)) }) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "Копировать ответ")
+                        Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.copy_answer))
                     }
                     IconButton(onClick = { onSpeak(m.text) }) {
                         if (speaking) {
-                            Icon(Icons.Default.Stop, contentDescription = "Остановить озвучку")
+                            Icon(Icons.Default.Stop, contentDescription = stringResource(R.string.stop_speaking))
                         } else {
-                            Icon(Icons.Default.VolumeUp, contentDescription = "Озвучить ответ")
+                            Icon(Icons.Default.VolumeUp, contentDescription = stringResource(R.string.speak_answer))
                         }
                     }
                 }
@@ -483,7 +486,7 @@ private fun MessageItem(m: ChatMessage, speaking: Boolean, onSpeak: (String) -> 
         ) {
             Column(Modifier.padding(10.dp)) {
                 Text(
-                    "Результат: ${m.toolName ?: "инструмент"}",
+                    stringResource(R.string.tool_result_title, m.toolName ?: stringResource(R.string.tool_result_default)),
                     style = MaterialTheme.typography.labelLarge,
                 )
                 Text(
@@ -514,7 +517,7 @@ private fun ThinkingIndicator() {
     ) {
         Box(Modifier.size(8.dp).alpha(pulse).background(MaterialTheme.colorScheme.primary, CircleShape))
         Text(
-            "Varkula думает…",
+            stringResource(R.string.thinking),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -531,7 +534,7 @@ private fun ThinkingBlock(thinking: String) {
     ) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                "Думает…",
+                stringResource(R.string.thinking_block),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -600,28 +603,28 @@ private fun AttachmentThumb(path: String) {
 private fun ApprovalCard(req: ApprovalRequest, onDecide: (Boolean) -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Агент хочет выполнить действие", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.approval_title), style = MaterialTheme.typography.titleSmall)
             Text(
                 "${req.toolName} ${req.arguments.take(400)}",
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { onDecide(false) }) { Text("Отклонить") }
+                TextButton(onClick = { onDecide(false) }) { Text(stringResource(R.string.reject)) }
                 Spacer(Modifier.width(8.dp))
-                Button(onClick = { onDecide(true) }) { Text("Разрешить") }
+                Button(onClick = { onDecide(true) }) { Text(stringResource(R.string.approve)) }
             }
         }
     }
 }
 
 /** Команды, которые открываются по «/» в поле ввода. */
-private data class SlashCommand(val key: String, val title: String, val hint: String)
+private data class SlashCommand(val key: String, @StringRes val titleRes: Int, @StringRes val hintRes: Int)
 
 private val slashCommands = listOf(
-    SlashCommand("clear", "/clear — Очистить контекст", "модель забудет прошлые сообщения, история останется"),
-    SlashCommand("new", "/new — Новый чат", "в том же проекте, что и текущий чат"),
-    SlashCommand("memory", "/memory — Память для чата", "подключить базы памяти только к этому чату"),
+    SlashCommand("clear", R.string.slash_clear_title, R.string.slash_clear_hint),
+    SlashCommand("new", R.string.slash_new_title, R.string.slash_new_hint),
+    SlashCommand("memory", R.string.slash_memory_title, R.string.slash_memory_hint),
 )
 
 /**
@@ -643,7 +646,7 @@ private fun CommandHints(
         if (matches.isNotEmpty()) {
             HintCard {
                 matches.forEach { c ->
-                    HintRow(c.title, c.hint) { onCommand(c.key) }
+                    HintRow(stringResource(c.titleRes), stringResource(c.hintRes)) { onCommand(c.key) }
                 }
             }
         }
@@ -652,8 +655,8 @@ private fun CommandHints(
         HintCard {
             if (matches.isEmpty()) {
                 Text(
-                    if (skills.isEmpty()) "Навыков пока нет: создайте их в разделе «Навыки»"
-                    else "Нет навыков с таким именем",
+                    if (skills.isEmpty()) stringResource(R.string.skills_none)
+                    else stringResource(R.string.skill_not_found),
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(12.dp),
                 )
@@ -698,7 +701,7 @@ private fun ContextDivider() {
     ) {
         HorizontalDivider(Modifier.weight(1f))
         Text(
-            "  Контекст очищен  ",
+            stringResource(R.string.context_cleared),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

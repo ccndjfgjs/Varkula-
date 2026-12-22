@@ -23,7 +23,7 @@ class FileWorkspace(private val root: File) : WorkspaceFs {
     override fun list(rel: String): List<String> {
         val r = root.canonicalFile
         return safeFile(root, rel).walkTopDown().maxDepth(4).filter { it.isFile }
-            .map { it.relativeTo(r).path }.toList()
+            .map { it.relativeTo(r).path.replace(File.separatorChar, '/') }.toList()
     }
 
     override fun read(rel: String): String? =

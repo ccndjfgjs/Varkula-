@@ -14,7 +14,9 @@ import com.varkula.app.agent.AgentRunner
 import com.varkula.app.agent.buildTools
 import com.varkula.app.data.Store
 import com.varkula.app.data.VarkulaDatabase
+import com.varkula.app.i18n.AppLocale
 import com.varkula.app.model.AppState
+import com.varkula.app.R
 import com.varkula.app.model.Attachment
 import com.varkula.app.model.Chat
 import com.varkula.app.model.MemoryBase
@@ -37,7 +39,6 @@ import com.varkula.app.net.isNewerVersion
 import com.varkula.app.net.unknownSourcesIntent
 import com.varkula.app.util.encodeImage
 import com.varkula.app.voice.VoiceController
-import com.varkula.app.voice.NO_SPEECH
 import com.varkula.app.voice.VoicePhase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +56,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val store = Store(VarkulaDatabase.create(app), File(app.filesDir, "state.json"))
     val state: StateFlow<AppState> = store.state
     val workspaceRoot = File(app.filesDir, "workspaces")
+
+    /** Локализованный контекст для строк уведомлений и статусов (вне Activity). */
+    private val l10n by lazy { AppLocale.localizedContext(getApplication<Application>()) }
+    private fun str(resId: Int): String = l10n.getString(resId)
+    private fun str(resId: Int, vararg args: Any): String = l10n.getString(resId, *args)
 
     /** Браузер Firefox: общий для агента и пользователя, с перехватом управления. */
     val browser = BrowserController(app)
@@ -99,7 +105,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun checkForUpdates(manual: Boolean) {
         viewModelScope.launch {
-            if (manual) updateStatus.value = "Проверяю обновления…"
+            if (manual) updateStatus.value = str(R.string.update_checking)
             try {
                 val release = fetchLatestRelease()
                 val current = BuildConfig.VERSION_NAME
@@ -108,13 +114,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     updateStatus.value = null
                 } else if (manual) {
                     updateStatus.value = if (release == null) {
-                        "Опубликованных релизов пока нет"
+                        str(R.string.update_no_releases)
                     } else {
-                        "Установлена последняя версия ($current)"
+                        str(R.string.update_latest, current)
                     }
                 }
             } catch (e: Exception) {
-                if (manual) updateStatus.value = e.message ?: "Не удалось проверить обновления"
+                if (manual) updateStatus.value = e.message ?: str(R.string.update_check_failed)
             }
         }
     }
@@ -135,7 +141,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val cached = downloaded?.takeIf { it.first == release.version && it.second.exists() }?.second
                 val apk = cached ?: run {
-                    updateStatus.value = "Скачиваю обновление ${release.version}…"
+                    updateStatus.value = str(R.string.update_downloading, release.version)
                     updateProgress.value = 0
                     downloadApk(app, release) { updateProgress.value = it }.also {
                         downloaded = release.version to it
@@ -143,23 +149,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 updateProgress.value = null
                 if (!app.packageManager.canRequestPackageInstalls()) {
-                    updateStatus.value = "Разрешите установку для Varkula в открывшихся настройках, " +
-                        "затем нажмите «Обновить» ещё раз."
+                    updateStatus.value = str(R.string.update_allow_install)
                     app.startActivity(unknownSourcesIntent(app))
                     return@launch
                 }
                 val sameKey = withContext(Dispatchers.IO) { signaturesMatchInstalled(app, apk) }
                 if (!sameKey) {
-                    updateStatus.value = "Установленная версия подписана другим ключом, поверх неё обновление " +
-                        "не ставится. Удалите Varkula один раз и установите APK из релиза. " +
-                        "Вместе с приложением удалятся чаты и ключи, поэтому сначала сохраните нужное."
+                    updateStatus.value = str(R.string.update_signature_mismatch)
                     return@launch
                 }
                 updateStatus.value = null
                 availableUpdate.value = null
                 app.startActivity(installIntent(app, apk))
             } catch (e: Exception) {
-                updateStatus.value = e.message ?: "Не удалось скачать обновление"
+                updateStatus.value = e.message ?: str(R.string.update_download_failed)
             } finally {
                 updateProgress.value = null
                 updateBusy.value = false
@@ -175,8 +178,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             sendMessage(text, emptyList())
         },
         onFail = { msg ->
-            if (voiceMode.value && msg.startsWith(NO_SPEECH)) {
-                // Тишина или неразборчиво: в голосовом режиме просто слушаем снова.
+            // Ошибка распознавания: не связана с тишиной — показываем и завершаем голосовой режим.
+            notice.value = msg
+            endVoiceMode()
+        },
+        onNoSpeech = { msg ->
+            // Тишина или неразборчиво: в голосовом режиме просто слушаем снова.
+            if (voiceMode.value) {
                 voice.listen()
             } else {
                 notice.value = msg
@@ -259,7 +267,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun sendMessage(text: String, uris: List<Uri>) {
         if (text.isBlank() && uris.isEmpty()) return
         if (runner.busy.value) {
-            notice.value = "Дождитесь ответа агента"
+            notice.value = str(R.string.wait_agent)
             if (voiceMode.value) voice.listen()
             return
         }
@@ -272,7 +280,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 null
             }
-            if (ScreenShare.active.value && shot == null) notice.value = "Кадр экрана ещё не готов: отправлено без него"
+            if (ScreenShare.active.value && shot == null) notice.value = str(R.string.shot_not_ready)
             val attachments = if (shot != null) imported + Attachment(shot.path, "image/jpeg") else imported
             val full = listOf(text.trim(), extraText).filter { it.isNotBlank() }.joinToString("\n\n")
             // «@имя» вызывает навык на это сообщение; имена сравниваются без учёта регистра.
@@ -404,7 +412,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ----- Настройки -----
 
-    fun updateSettings(block: (Settings) -> Settings) = store.update { it.copy(settings = block(it.settings)) }
+    fun updateSettings(block: (Settings) -> Settings) {
+        val current = state.value.settings
+        val next = block(current)
+        // Язык интерфейса синхронизируем в SharedPreferences: его читает attachBaseContext при старте.
+        if (next.uiLanguage != current.uiLanguage) AppLocale.setChoice(getApplication(), next.uiLanguage)
+        store.update { it.copy(settings = next) }
+    }
 
     fun upsertProvider(p: ProviderConfig) = store.update { s ->
         s.copy(

@@ -1,5 +1,8 @@
 package com.varkula.app.model
 
+import androidx.annotation.StringRes
+import com.varkula.app.R
+import com.varkula.app.i18n.UiLanguage
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
@@ -7,26 +10,34 @@ fun newId(): String = UUID.randomUUID().toString()
 
 /** Протокол API: большинство провайдеров говорят на OpenAI-совместимом API, Claude — на своём. */
 @Serializable
-enum class Protocol(val label: String) {
-    OPENAI_COMPATIBLE("OpenAI-совместимый"),
-    ANTHROPIC("Anthropic"),
+enum class Protocol(val label: String, @StringRes val labelRes: Int) {
+    OPENAI_COMPATIBLE("OpenAI-совместимый", R.string.protocol_openai),
+    ANTHROPIC("Anthropic", R.string.protocol_anthropic),
 }
 
 /** Уровень рассуждения модели (reasoning effort / extended thinking budget). */
 @Serializable
-enum class ReasoningLevel(val label: String) {
-    OFF("Выкл"),
-    LOW("Низкий"),
-    MEDIUM("Средний"),
-    HIGH("Высокий"),
+enum class ReasoningLevel(val label: String, @StringRes val labelRes: Int) {
+    OFF("Выкл", R.string.reasoning_off),
+    LOW("Низкий", R.string.reasoning_low),
+    MEDIUM("Средний", R.string.reasoning_medium),
+    HIGH("Высокий", R.string.reasoning_high),
 }
 
-/** Режим автономии агента. */
+/** Режим автономии агента. Поля label/description (русские) уходят в промпт агента; для интерфейса — labelRes/descriptionRes. */
 @Serializable
-enum class AutonomyMode(val label: String, val description: String) {
-    ASK_ALL("Спрашивать всегда", "агент спрашивает перед любым действием, которое меняет данные"),
-    ASK_RISKY("Спрашивать для опасных", "агент спрашивает только перед удалением и внешними действиями"),
-    AUTO("Авто", "агент выполняет все действия без подтверждения"),
+enum class AutonomyMode(
+    val label: String,
+    val description: String,
+    @StringRes val labelRes: Int,
+    @StringRes val descriptionRes: Int,
+) {
+    ASK_ALL("Спрашивать всегда", "агент спрашивает перед любым действием, которое меняет данные",
+        R.string.autonomy_ask_all, R.string.autonomy_ask_all_desc),
+    ASK_RISKY("Спрашивать для опасных", "агент спрашивает только перед удалением и внешними действиями",
+        R.string.autonomy_ask_risky, R.string.autonomy_ask_risky_desc),
+    AUTO("Авто", "агент выполняет все действия без подтверждения",
+        R.string.autonomy_auto, R.string.autonomy_auto_desc),
 }
 
 @Serializable
@@ -84,9 +95,16 @@ data class MemoryFact(
 
 /** Тип базы памяти: обычная (факты в JSON-записи) или SQLite с полнотекстовым FTS4-индексом. */
 @Serializable
-enum class MemoryType(val label: String, val description: String) {
-    PLAIN("Обычная", "Факты хранятся в записи базы (JSON). Поиск по словам перебором — для небольших баз."),
-    SQLITE("SQLite с индексом", "Факты лежат в отдельной таблице SQLite с полнотекстовым FTS4-индексом. Быстрый поиск для больших баз."),
+enum class MemoryType(
+    val label: String,
+    val description: String,
+    @StringRes val labelRes: Int,
+    @StringRes val descriptionRes: Int,
+) {
+    PLAIN("Обычная", "Факты хранятся в записи базы (JSON). Поиск по словам перебором — для небольших баз.",
+        R.string.memory_plain, R.string.memory_plain_desc),
+    SQLITE("SQLite с индексом", "Факты лежат в отдельной таблице SQLite с полнотекстовым FTS4-индексом. Быстрый поиск для больших баз.",
+        R.string.memory_sqlite, R.string.memory_sqlite_desc),
 }
 
 @Serializable
@@ -164,9 +182,16 @@ data class Chat(
 
 /** Движок озвучки ответов: системный TextToSpeech (на Android обычно Google) или облачный Google Cloud TTS. */
 @Serializable
-enum class TtsEngine(val label: String, val description: String) {
-    DEVICE("На телефоне", "системный TextToSpeech, работает офлайн, если голос скачан"),
-    GOOGLE_CLOUD("Google Cloud TTS", "облачный синтез по вашему API-ключу, качество выше, требует интернет"),
+enum class TtsEngine(
+    val label: String,
+    val description: String,
+    @StringRes val labelRes: Int,
+    @StringRes val descriptionRes: Int,
+) {
+    DEVICE("На телефоне", "системный TextToSpeech, работает офлайн, если голос скачан",
+        R.string.tts_device, R.string.tts_device_desc),
+    GOOGLE_CLOUD("Google Cloud TTS", "облачный синтез по вашему API-ключу, качество выше, требует интернет",
+        R.string.tts_google, R.string.tts_google_desc),
 }
 
 @Serializable
@@ -179,6 +204,8 @@ data class Settings(
     val googleTtsKey: String = "",
     /** Папка на устройстве для чатов без проекта (Storage Access Framework); null — внутренняя папка. */
     val generalFolderUri: String? = null,
+    /** Язык интерфейса; SYSTEM — системный (ru/en/de, прочие → русский). */
+    val uiLanguage: UiLanguage = UiLanguage.SYSTEM,
 )
 
 /** Всё состояние приложения; хранится в одном JSON-файле в приватной папке приложения. */
