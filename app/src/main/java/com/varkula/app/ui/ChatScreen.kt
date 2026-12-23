@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,11 +40,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.AssistChip
@@ -533,44 +537,133 @@ private fun AnswerMessage(
 }
 
 /**
- * Сводка действий агента: названия инструментов и их статус.
- * Сырые аргументы и вывод в обычной ленте не показываются (детали — в сворачиваемом блоке).
+ * Сворачиваемый блок действий агента. По умолчанию свёрнут: видны только названия действий
+ * и их статусы. В раскрытом виде у каждого действия — понятное описание (без сырого JSON)
+ * и результат выполнения.
  */
 @Composable
 private fun ActionsBlock(calls: List<ActionEntry>) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val state = groupState(calls)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                stringResource(R.string.actions_title),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            calls.forEach { entry ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        toolTitle(entry.call.name),
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        actionStateLabel(entry.state),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (entry.state == ActionState.ERROR) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    stringResource(R.string.actions_title_count, calls.size),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    actionStateLabel(state),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (state == ActionState.ERROR) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Column(
+                modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                calls.forEach { entry -> ActionRow(entry, expanded) }
             }
         }
     }
+}
+
+/** Одно действие: в свёрнутом блоке — название и статус, в раскрытом — описание и вывод. */
+@Composable
+private fun ActionRow(entry: ActionEntry, expanded: Boolean) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                toolTitle(entry.call.name),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                actionStateLabel(entry.state),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (entry.state == ActionState.ERROR) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (expanded) {
+            actionArgs(entry.call.name, entry.call.arguments).forEach { arg ->
+                Text(
+                    actionArgText(arg),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            entry.result?.let { ActionOutput(it) }
+        }
+    }
+}
+
+private const val MAX_ACTION_OUTPUT = 3000
+
+/** Результат действия: моноширинный вывод, длинный — прокручивается и обрезается по пределу. */
+@Composable
+private fun ActionOutput(result: ChatMessage) {
+    if (result.text.isBlank()) return
+    val truncated = result.text.length > MAX_ACTION_OUTPUT
+    val shown = if (truncated) {
+        result.text.take(MAX_ACTION_OUTPUT).trimEnd() + "\n" + stringResource(R.string.action_output_truncated)
+    } else {
+        result.text
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        color = if (result.isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Text(
+            shown,
+            modifier = Modifier
+                .heightIn(max = 220.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(8.dp),
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            color = if (result.isError) MaterialTheme.colorScheme.onErrorContainer
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun actionArgText(arg: ActionArg): String = when (arg.key) {
+    ArgKey.FILE -> stringResource(R.string.arg_file, arg.value)
+    ArgKey.FILE_SIZE -> stringResource(R.string.arg_file_size, arg.value, arg.extra.orEmpty())
+    ArgKey.FOLDER -> stringResource(R.string.arg_folder, arg.value)
+    ArgKey.QUERY -> stringResource(R.string.arg_query, arg.value)
+    ArgKey.URL -> stringResource(R.string.arg_url, arg.value)
+    ArgKey.ELEMENT -> stringResource(R.string.arg_element, arg.value)
+    ArgKey.FIELD -> stringResource(R.string.arg_field, arg.value)
+    ArgKey.TEXT -> stringResource(R.string.arg_text, arg.value)
+    ArgKey.NAME -> stringResource(R.string.arg_name, arg.value)
+    ArgKey.BASE -> stringResource(R.string.arg_base, arg.value)
+    ArgKey.FACT -> stringResource(R.string.arg_fact, arg.value)
+    ArgKey.DESCRIPTION -> stringResource(R.string.arg_description, arg.value)
 }
 
 /** Индикатор «Varkula думает…»: мягко пульсирующая точка вместо полосы загрузки. */

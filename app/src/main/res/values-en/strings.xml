@@ -106,6 +106,22 @@
     <string name="tool_interrupted_unknown">Execution was interrupted, result unknown. Do not repeat this action automatically.</string>
     <string name="tool_not_executed_stopped">Not executed: run stopped. Do not repeat this action automatically.</string>
 
+    <!-- Collapsible actions block -->
+    <string name="actions_title_count">Actions: %1$d</string>
+    <string name="arg_file">File: %1$s</string>
+    <string name="arg_file_size">File: %1$s (%2$s chars)</string>
+    <string name="arg_folder">Folder: %1$s</string>
+    <string name="arg_query">Query: %1$s</string>
+    <string name="arg_url">Address: %1$s</string>
+    <string name="arg_element">Element: %1$s</string>
+    <string name="arg_field">Field: %1$s</string>
+    <string name="arg_text">Text: %1$s</string>
+    <string name="arg_name">Name: %1$s</string>
+    <string name="arg_base">Memory base: %1$s</string>
+    <string name="arg_fact">Fact: %1$s</string>
+    <string name="arg_description">Description: %1$s</string>
+    <string name="action_output_truncated">… output truncated</string>
+
     <!-- Slash commands in the input -->
     <string name="slash_clear_title">/clear — Clear context</string>
     <string name="slash_clear_hint">the model will forget previous messages, the history stays</string>

@@ -106,6 +106,22 @@
     <string name="tool_interrupted_unknown">Ausführung unterbrochen, Ergebnis unbekannt. Wiederhole diese Aktion nicht automatisch.</string>
     <string name="tool_not_executed_stopped">Nicht ausgeführt: Lauf gestoppt. Wiederhole diese Aktion nicht automatisch.</string>
 
+    <!-- Einklappbarer Aktionsblock -->
+    <string name="actions_title_count">Aktionen: %1$d</string>
+    <string name="arg_file">Datei: %1$s</string>
+    <string name="arg_file_size">Datei: %1$s (%2$s Zeichen)</string>
+    <string name="arg_folder">Ordner: %1$s</string>
+    <string name="arg_query">Suchanfrage: %1$s</string>
+    <string name="arg_url">Adresse: %1$s</string>
+    <string name="arg_element">Element: %1$s</string>
+    <string name="arg_field">Feld: %1$s</string>
+    <string name="arg_text">Text: %1$s</string>
+    <string name="arg_name">Name: %1$s</string>
+    <string name="arg_base">Speicherbasis: %1$s</string>
+    <string name="arg_fact">Fakt: %1$s</string>
+    <string name="arg_description">Beschreibung: %1$s</string>
+    <string name="action_output_truncated">… Ausgabe gekürzt</string>
+
     <!-- Schrägstrich-Befehle im Eingabefeld -->
     <string name="slash_clear_title">/clear — Kontext leeren</string>
     <string name="slash_clear_hint">das Modell vergisst frühere Nachrichten, die Historie bleibt</string>

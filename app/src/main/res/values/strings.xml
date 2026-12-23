@@ -106,6 +106,22 @@
     <string name="tool_interrupted_unknown">Выполнение прервано, результат неизвестен. Не повторяй это действие автоматически.</string>
     <string name="tool_not_executed_stopped">Не выполнено: выполнение остановлено. Не повторяй это действие автоматически.</string>
 
+    <!-- Сворачиваемый блок действий -->
+    <string name="actions_title_count">Действия: %1$d</string>
+    <string name="arg_file">Файл: %1$s</string>
+    <string name="arg_file_size">Файл: %1$s (%2$s симв.)</string>
+    <string name="arg_folder">Папка: %1$s</string>
+    <string name="arg_query">Запрос: %1$s</string>
+    <string name="arg_url">Адрес: %1$s</string>
+    <string name="arg_element">Элемент: %1$s</string>
+    <string name="arg_field">Поле: %1$s</string>
+    <string name="arg_text">Текст: %1$s</string>
+    <string name="arg_name">Название: %1$s</string>
+    <string name="arg_base">База: %1$s</string>
+    <string name="arg_fact">Факт: %1$s</string>
+    <string name="arg_description">Описание: %1$s</string>
+    <string name="action_output_truncated">… вывод обрезан</string>
+
     <!-- Слэш-команды в поле ввода -->
     <string name="slash_clear_title">/clear — Очистить контекст</string>
     <string name="slash_clear_hint">модель забудет прошлые сообщения, история останется</string>
