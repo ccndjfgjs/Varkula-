@@ -12,6 +12,8 @@ import com.varkula.app.agent.ApprovalRequest
 import com.varkula.app.browser.BrowserController
 import com.varkula.app.agent.AgentRunner
 import com.varkula.app.agent.buildTools
+import com.varkula.app.agent.canRetry
+import com.varkula.app.agent.dropLastInterrupted
 import com.varkula.app.data.Store
 import com.varkula.app.data.VarkulaDatabase
 import com.varkula.app.i18n.AppLocale
@@ -41,6 +43,7 @@ import com.varkula.app.util.encodeImage
 import com.varkula.app.voice.VoiceController
 import com.varkula.app.voice.VoicePhase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -78,7 +81,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         appContext = app,
     )
 
-    val busy: StateFlow<Boolean> = runner.busy
+    /** true с момента отправки (включая подготовку вложений) и до конца хода агента. */
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy
+    /** Текущий ход агента: его отменяет кнопка «Остановить». */
+    private var sendJob: Job? = null
     val pending: StateFlow<ApprovalRequest?> = runner.pending
     val currentChatId = MutableStateFlow<String?>(null)
     val voiceMode = MutableStateFlow(false)
@@ -266,13 +273,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun sendMessage(text: String, uris: List<Uri>) {
         if (text.isBlank() && uris.isEmpty()) return
-        if (runner.busy.value) {
+        if (_busy.value) {
             notice.value = str(R.string.wait_agent)
             if (voiceMode.value) voice.listen()
             return
         }
         val chatId = currentChatId.value ?: newChat()
-        viewModelScope.launch {
+        startTurn {
             val (imported, extraText) = withContext(Dispatchers.IO) { importAttachments(uris) }
             // Демонстрация экрана: к сообщению прикладывается последний кадр экрана.
             val shot = if (ScreenShare.active.value) {
@@ -287,21 +294,65 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val invoked = state.value.skills
                 .filter { it.enabled && text.contains("@${it.name}", ignoreCase = true) }
                 .map { it.id }
-            val answer = runner.send(chatId, full, attachments, invoked)
+            runner.send(chatId, full, attachments, invoked)
+        }
+    }
 
-            if (voiceMode.value) {
-                val settings = state.value.settings
-                // Озвучиваем только ответ на это сообщение; при ошибке не читаем старый ответ.
-                val reply = answer.orEmpty()
-                if (settings.voiceReplies && reply.isNotBlank()) {
-                    voicePhase.value = VoicePhase.SPEAKING
-                    speakingText.value = reply
-                    voice.speak(reply, settings.ttsEngine, settings.googleTtsKey)
-                } else {
+    /** Останавливает идущий ответ: запрос к API отменяется, частичный текст остаётся на экране. */
+    fun stopAnswer() {
+        sendJob?.cancel()
+    }
+
+    /**
+     * Повторяет прерванный или остановленный ответ на том же месте.
+     * Сообщение пользователя не дублируется, уже выполненные действия не запускаются заново.
+     */
+    fun retryAnswer() {
+        if (_busy.value) {
+            notice.value = str(R.string.wait_agent)
+            return
+        }
+        val chatId = currentChatId.value ?: return
+        val chat = state.value.chats.firstOrNull { it.id == chatId } ?: return
+        if (!canRetry(chat.messages)) return
+        // Прерванный пузырь убираем; вопрос пользователя и результаты действий остаются в истории.
+        store.update { s ->
+            s.copy(chats = s.chats.map { c -> if (c.id == chatId) c.copy(messages = dropLastInterrupted(c.messages)) else c })
+        }
+        startTurn { runner.runTurn(chatId) }
+    }
+
+    /** Запускает один ход агента: держит [busy] с первой секунды и возвращает голосовой режим после хода. */
+    private fun startTurn(block: suspend () -> String?) {
+        _busy.value = true
+        sendJob = viewModelScope.launch {
+            try {
+                val answer = block()
+                afterTurn(answer)
+            } finally {
+                _busy.value = false
+                // Ход остановили до озвучки/прослушивания — голосовой режим снова слушает.
+                if (voiceMode.value && voicePhase.value == VoicePhase.THINKING) {
                     voicePhase.value = VoicePhase.LISTENING
                     voice.listen()
                 }
             }
+        }
+    }
+
+    /** После хода в голосовом режиме: озвучить ответ или снова слушать. */
+    private fun afterTurn(answer: String?) {
+        if (!voiceMode.value) return
+        val settings = state.value.settings
+        // Озвучиваем только ответ на это сообщение; при ошибке не читаем старый ответ.
+        val reply = answer.orEmpty()
+        if (settings.voiceReplies && reply.isNotBlank()) {
+            voicePhase.value = VoicePhase.SPEAKING
+            speakingText.value = reply
+            voice.speak(reply, settings.ttsEngine, settings.googleTtsKey)
+        } else {
+            voicePhase.value = VoicePhase.LISTENING
+            voice.listen()
         }
     }
 

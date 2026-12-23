@@ -2,11 +2,14 @@ package com.varkula.app.agent
 
 import android.content.Context
 import android.net.Uri
+import com.varkula.app.R
 import com.varkula.app.files.FileWorkspace
 import com.varkula.app.files.TreeWorkspace
 import com.varkula.app.files.WorkspaceFs
 import com.varkula.app.browser.BrowserController
 import com.varkula.app.data.Store
+import com.varkula.app.i18n.AppLocale
+import com.varkula.app.model.AnswerStatus
 import com.varkula.app.model.AppState
 import com.varkula.app.model.Attachment
 import com.varkula.app.model.AutonomyMode
@@ -18,8 +21,11 @@ import com.varkula.app.model.ToolCall
 import com.varkula.app.model.newId
 import com.varkula.app.net.LlmClient
 import com.varkula.app.net.parseJsonObject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
 import okhttp3.OkHttpClient
 import java.io.File
 import java.time.LocalDate
@@ -56,11 +62,14 @@ class AgentRunner(
     val pending = MutableStateFlow<ApprovalRequest?>(null)
     val busy = MutableStateFlow(false)
 
+    /** Локализованный контекст для служебных результатов инструментов, которые получает модель. */
+    private val l10n by lazy { AppLocale.localizedContext(appContext) }
+
     fun resolve(approved: Boolean) {
         pending.value?.reply?.complete(approved)
     }
 
-    /** Отправляет сообщение и возвращает текст финального ответа этого хода; null, если ответа нет из-за ошибки. */
+    /** Отправляет сообщение пользователя и запускает ход агента. */
     suspend fun send(chatId: String, text: String, attachments: List<Attachment>, skillIds: List<String> = emptyList()): String? {
         append(chatId, ChatMessage(role = Role.USER, text = text, attachments = attachments, skillIds = skillIds))
         store.update { s ->
@@ -70,7 +79,16 @@ class AgentRunner(
                 } else c
             })
         }
+        return runTurn(chatId)
+    }
 
+    /**
+     * Продолжает ход агента с текущего состояния истории, не добавляя сообщение пользователя.
+     * Возвращает текст финального ответа; null — если ход оборвался или остановлен.
+     * Повтор после обрыва/остановки опирается на уже сохранённые результаты действий
+     * и не запускает выполненные команды заново.
+     */
+    suspend fun runTurn(chatId: String): String? {
         busy.value = true
         var answer: String? = null
         try {
@@ -105,9 +123,18 @@ class AgentRunner(
                             }
                         },
                     )
-                } catch (e: Exception) {
-                    replaceMessage(chatId, streamId, null)
+                } catch (e: CancellationException) {
+                    // Остановлено пользователем: частичный текст остаётся видимым до нового ответа.
+                    keepInterrupted(chatId, streamId, streamed.toString(), AnswerStatus.STOPPED, null)
                     throw e
+                } catch (e: Exception) {
+                    // Обрыв во время остановки (запрос отменён) — это остановка, а не сетевая ошибка.
+                    if (!currentCoroutineContext().isActive) {
+                        keepInterrupted(chatId, streamId, streamed.toString(), AnswerStatus.STOPPED, null)
+                        throw CancellationException("Остановлено пользователем", e)
+                    }
+                    keepInterrupted(chatId, streamId, streamed.toString(), AnswerStatus.INTERRUPTED, e.message ?: unknownError())
+                    return null
                 }
                 val final = if (reply.text.isNotBlank() || reply.toolCalls.isNotEmpty()) {
                     ChatMessage(
@@ -126,18 +153,56 @@ class AgentRunner(
                     answer = reply.text
                     break
                 }
-                for (call in reply.toolCalls) {
-                    append(chatId, runTool(call, s.settings.autonomy, project, s.settings.generalFolderUri, chat.contextBaseIds))
+                var finished = 0
+                try {
+                    for ((index, call) in reply.toolCalls.withIndex()) {
+                        finished = index
+                        val result = runTool(call, s.settings.autonomy, project, s.settings.generalFolderUri, chat.contextBaseIds)
+                        append(chatId, result)
+                        finished = index + 1
+                    }
+                } catch (e: CancellationException) {
+                    // Уже выполненные действия и их результаты остались в истории. Незавершённые получают
+                    // честный итог и заново не запускаются: модель увидит его при повторе.
+                    unfinishedToolResults(
+                        reply.toolCalls,
+                        finished,
+                        interruptedText = l10n.getString(R.string.tool_interrupted_unknown),
+                        notExecutedText = l10n.getString(R.string.tool_not_executed_stopped),
+                    ).forEach { append(chatId, it) }
+                    append(chatId, ChatMessage(role = Role.ASSISTANT, text = "", status = AnswerStatus.STOPPED))
+                    throw e
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             answer = null
-            append(chatId, ChatMessage(role = Role.ASSISTANT, text = e.message ?: "Неизвестная ошибка", isError = true))
+            append(
+                chatId,
+                ChatMessage(
+                    role = Role.ASSISTANT,
+                    text = "",
+                    status = AnswerStatus.INTERRUPTED,
+                    errorText = e.message ?: unknownError(),
+                ),
+            )
         } finally {
             busy.value = false
         }
         return answer
     }
+
+    /** Оставляет пузырь ответа с частичным текстом и пометкой обрыва или остановки. */
+    private fun keepInterrupted(chatId: String, id: String, partial: String, status: AnswerStatus, error: String?) {
+        replaceMessage(
+            chatId,
+            id,
+            ChatMessage(id = id, role = Role.ASSISTANT, text = partial, status = status, errorText = error),
+        )
+    }
+
+    private fun unknownError(): String = l10n.getString(R.string.unknown_error)
 
     private suspend fun runTool(
         call: ToolCall,
@@ -171,6 +236,9 @@ class AgentRunner(
         val ctx = ToolContext(store, http, fsFor(project, generalFolder), project, openUrl, browser, chatBaseIds)
         return try {
             result(tool.exec(parseJsonObject(call.arguments), ctx))
+        } catch (e: CancellationException) {
+            // Остановка пользователем не является ошибкой инструмента: отмену пробрасываем наверх.
+            throw e
         } catch (e: Exception) {
             result("Ошибка: ${e.message}", error = true)
         }

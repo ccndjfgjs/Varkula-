@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.varkula.app.model.AnswerStatus
 import com.varkula.app.model.AppState
 import com.varkula.app.model.Chat
 import com.varkula.app.model.Role
@@ -62,7 +63,9 @@ import androidx.compose.ui.res.stringResource
 fun VoiceOverlay(vm: AppViewModel, state: AppState, chat: Chat?, onClose: () -> Unit) {
     val phase by vm.voicePhase.collectAsState()
     val heard by vm.voiceHeard.collectAsState()
-    val lastReply = chat?.messages?.lastOrNull { it.role == Role.ASSISTANT && !it.isError }?.text.orEmpty()
+    val lastReply = chat?.messages?.lastOrNull {
+        it.role == Role.ASSISTANT && !it.isError && it.toolCalls.isEmpty() && it.status == AnswerStatus.COMPLETE
+    }?.text.orEmpty()
     val shareOn by ScreenShare.active.collectAsState()
     val ctx = LocalContext.current
 

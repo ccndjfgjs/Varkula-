@@ -46,11 +46,9 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -89,13 +87,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import android.net.Uri
 import com.varkula.app.agent.ApprovalRequest
+import com.varkula.app.model.AnswerStatus
 import com.varkula.app.model.AppState
 import com.varkula.app.model.AutonomyMode
 import com.varkula.app.model.ChatMessage
 import com.varkula.app.model.ReasoningLevel
-import com.varkula.app.model.Role
 import com.varkula.app.util.has
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Delete
@@ -157,8 +154,13 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
     }
 
     val count = chat?.messages?.size ?: 0
+    val feed = remember(chat?.messages) { buildFeed(chat?.messages.orEmpty()) }
+    val lastMessageId = chat?.messages?.lastOrNull()?.id
+    val contextFrom = chat?.contextFromIndex ?: 0
+    val trailingDivider = contextFrom > 0 && chat != null && contextFrom >= chat.messages.size
+    val listItems = feed.size + (if (trailingDivider) 1 else 0) + (if (pending != null) 1 else 0)
     LaunchedEffect(count, pending) {
-        if (count > 0) listState.animateScrollToItem(count - 1)
+        if (listItems > 0) listState.animateScrollToItem(listItems - 1)
     }
 
     if (voiceMode) {
@@ -316,15 +318,21 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                         maxLines = 6,
                         shape = RoundedCornerShape(24.dp),
                     )
-                    IconButton(
-                        enabled = !busy && (input.isNotBlank() || uris.isNotEmpty()),
-                        onClick = {
-                            vm.sendMessage(input, uris)
-                            input = ""
-                            uris = emptyList()
-                        },
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send))
+                    if (busy) {
+                        IconButton(onClick = { vm.stopAnswer() }) {
+                            Icon(Icons.Default.Stop, contentDescription = stringResource(R.string.stop_answer))
+                        }
+                    } else {
+                        IconButton(
+                            enabled = input.isNotBlank() || uris.isNotEmpty(),
+                            onClick = {
+                                vm.sendMessage(input, uris)
+                                input = ""
+                                uris = emptyList()
+                            },
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send))
+                        }
                     }
                 }
             }
@@ -400,13 +408,33 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    itemsIndexed(chat.messages, key = { _, m -> m.id }) { i, m ->
-                        if (i == chat.contextFromIndex && i > 0) ContextDivider()
-                        MessageItem(m, speaking = speakingText == m.text, onSpeak = { vm.speakMessage(it) })
+                    items(
+                        items = feed,
+                        key = { item ->
+                            when (item) {
+                                is FeedItem.User -> item.message.id
+                                is FeedItem.Answer -> item.message.id
+                                is FeedItem.Actions -> "actions:" + item.firstIndex + ":" + item.calls.firstOrNull()?.call?.id.orEmpty()
+                            }
+                        },
+                    ) { item ->
+                        val showDivider = contextFrom > 0 && contextFrom in item.firstIndex..item.lastIndex
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (showDivider) ContextDivider()
+                            when (item) {
+                                is FeedItem.User -> UserMessage(item.message)
+                                is FeedItem.Answer -> AnswerMessage(
+                                    m = item.message,
+                                    speaking = speakingText == item.message.text,
+                                    onSpeak = { vm.speakMessage(it) },
+                                    canRetry = !busy && item.message.id == lastMessageId && item.message.status != AnswerStatus.COMPLETE,
+                                    onRetry = { vm.retryAnswer() },
+                                )
+                                is FeedItem.Actions -> ActionsBlock(item.calls)
+                            }
+                        }
                     }
-                    if (chat.contextFromIndex > 0 && chat.contextFromIndex >= chat.messages.size) {
-                        item { ContextDivider() }
-                    }
+                    if (trailingDivider) item { ContextDivider() }
                     pending?.let { req ->
                         item { ApprovalCard(req) { yes -> vm.approve(yes) } }
                     }
@@ -440,60 +468,106 @@ private fun <T> ChoiceChip(label: String, value: T, options: List<Pair<T, String
 }
 
 @Composable
-private fun MessageItem(m: ChatMessage, speaking: Boolean, onSpeak: (String) -> Unit) {
+private fun UserMessage(m: ChatMessage) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                m.attachments.forEach { AttachmentThumb(it.path) }
+                if (m.text.isNotBlank()) Text(m.text)
+            }
+        }
+    }
+}
+
+/**
+ * Ответ ассистента: только сам текст (рассуждения и действия показываются отдельно).
+ * У прерванного/остановленного ответа — подпись состояния и кнопка «Повторить».
+ */
+@Composable
+private fun AnswerMessage(
+    m: ChatMessage,
+    speaking: Boolean,
+    onSpeak: (String) -> Unit,
+    canRetry: Boolean,
+    onRetry: () -> Unit,
+) {
     val clipboard = LocalClipboardManager.current
-    when (m.role) {
-        Role.USER -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-            Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    m.attachments.forEach { AttachmentThumb(it.path) }
-                    if (m.text.isNotBlank()) Text(m.text)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (m.isError) {
+            Text(m.text, color = MaterialTheme.colorScheme.error)
+        } else if (m.text.isNotBlank()) {
+            Text(m.text)
+        }
+        if (!m.errorText.isNullOrBlank()) {
+            Text(
+                m.errorText,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (m.status != AnswerStatus.COMPLETE) {
+            Text(
+                stringResource(if (m.status == AnswerStatus.STOPPED) R.string.answer_stopped else R.string.answer_interrupted),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (canRetry) {
+                OutlinedButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+            }
+        }
+        if (m.text.isNotBlank() && !m.isError) {
+            Row {
+                IconButton(onClick = { clipboard.setText(AnnotatedString(m.text)) }) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.copy_answer))
+                }
+                IconButton(onClick = { onSpeak(m.text) }) {
+                    if (speaking) {
+                        Icon(Icons.Default.Stop, contentDescription = stringResource(R.string.stop_speaking))
+                    } else {
+                        Icon(Icons.Default.VolumeUp, contentDescription = stringResource(R.string.speak_answer))
+                    }
                 }
             }
         }
+    }
+}
 
-        Role.ASSISTANT -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            m.thinking?.takeIf { it.isNotBlank() }?.let { ThinkingBlock(it) }
-            if (m.isError) {
-                Text(m.text, color = MaterialTheme.colorScheme.error)
-            } else if (m.text.isNotBlank()) {
-                Text(m.text)
-            }
-            if (m.text.isNotBlank() && !m.isError) {
-                Row {
-                    IconButton(onClick = { clipboard.setText(AnnotatedString(m.text)) }) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.copy_answer))
-                    }
-                    IconButton(onClick = { onSpeak(m.text) }) {
-                        if (speaking) {
-                            Icon(Icons.Default.Stop, contentDescription = stringResource(R.string.stop_speaking))
-                        } else {
-                            Icon(Icons.Default.VolumeUp, contentDescription = stringResource(R.string.speak_answer))
-                        }
-                    }
+/**
+ * Сводка действий агента: названия инструментов и их статус.
+ * Сырые аргументы и вывод в обычной ленте не показываются (детали — в сворачиваемом блоке).
+ */
+@Composable
+private fun ActionsBlock(calls: List<ActionEntry>) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                stringResource(R.string.actions_title),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            calls.forEach { entry ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        toolTitle(entry.call.name),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        actionStateLabel(entry.state),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (entry.state == ActionState.ERROR) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-            }
-            m.toolCalls.forEach { tc ->
-                ToolCallCard(name = tc.name, arguments = tc.arguments)
-            }
-        }
-
-        Role.TOOL -> Card(
-            colors = CardDefaults.cardColors(
-                containerColor = if (m.isError) MaterialTheme.colorScheme.errorContainer
-                else MaterialTheme.colorScheme.surfaceVariant,
-            ),
-        ) {
-            Column(Modifier.padding(10.dp)) {
-                Text(
-                    stringResource(R.string.tool_result_title, m.toolName ?: stringResource(R.string.tool_result_default)),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                Text(
-                    m.text.take(800),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                )
             }
         }
     }
@@ -524,65 +598,33 @@ private fun ThinkingIndicator() {
     }
 }
 
-/** Блок «Думает…»: рассуждения модели перед ответом. */
 @Composable
-private fun ThinkingBlock(thinking: String) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                stringResource(R.string.thinking_block),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                thinking,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 8,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
+private fun toolTitle(name: String): String = when (name) {
+    "list_files" -> stringResource(R.string.tool_list_files)
+    "read_file" -> stringResource(R.string.tool_read_file)
+    "write_file" -> stringResource(R.string.tool_write_file)
+    "delete_file" -> stringResource(R.string.tool_delete_file)
+    "memory_search" -> stringResource(R.string.tool_memory_search)
+    "memory_add" -> stringResource(R.string.tool_memory_add)
+    "skill_create" -> stringResource(R.string.tool_skill_create)
+    "web_fetch" -> stringResource(R.string.tool_web_fetch)
+    "web_search" -> stringResource(R.string.tool_web_search)
+    "open_url" -> stringResource(R.string.tool_open_url)
+    "browser_open" -> stringResource(R.string.tool_browser_open)
+    "browser_read" -> stringResource(R.string.tool_browser_read)
+    "browser_click" -> stringResource(R.string.tool_browser_click)
+    "browser_type" -> stringResource(R.string.tool_browser_type)
+    else -> name
 }
 
-/** Карточка одного вызова инструмента: имя и аргументы. */
 @Composable
-private fun ToolCallCard(name: String, arguments: String) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(
-                    Icons.Default.Settings,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    name,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Text(
-                arguments.take(300),
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+private fun actionStateLabel(state: ActionState): String = stringResource(
+    when (state) {
+        ActionState.RUNNING -> R.string.action_running
+        ActionState.DONE -> R.string.action_done
+        ActionState.ERROR -> R.string.action_error
     }
-}
+)
 
 @Composable
 private fun AttachmentThumb(path: String) {

@@ -80,6 +80,32 @@
     <string name="approve">Разрешить</string>
     <string name="reject">Отклонить</string>
 
+    <!-- Ответ и действия -->
+    <string name="stop_answer">Остановить ответ</string>
+    <string name="answer_interrupted">Ответ прервался</string>
+    <string name="answer_stopped">Ответ остановлен</string>
+    <string name="unknown_error">Неизвестная ошибка</string>
+    <string name="actions_title">Действия</string>
+    <string name="action_running">Выполняется</string>
+    <string name="action_done">Готово</string>
+    <string name="action_error">Ошибка</string>
+    <string name="tool_list_files">Список файлов</string>
+    <string name="tool_read_file">Чтение файла</string>
+    <string name="tool_write_file">Запись файла</string>
+    <string name="tool_delete_file">Удаление файла</string>
+    <string name="tool_memory_search">Поиск в памяти</string>
+    <string name="tool_memory_add">Запись в память</string>
+    <string name="tool_skill_create">Создание навыка</string>
+    <string name="tool_web_fetch">Загрузка страницы</string>
+    <string name="tool_web_search">Поиск в сети</string>
+    <string name="tool_open_url">Открытие ссылки</string>
+    <string name="tool_browser_open">Открытие страницы</string>
+    <string name="tool_browser_read">Чтение страницы</string>
+    <string name="tool_browser_click">Нажатие</string>
+    <string name="tool_browser_type">Ввод текста</string>
+    <string name="tool_interrupted_unknown">Выполнение прервано, результат неизвестен. Не повторяй это действие автоматически.</string>
+    <string name="tool_not_executed_stopped">Не выполнено: выполнение остановлено. Не повторяй это действие автоматически.</string>
+
     <!-- Слэш-команды в поле ввода -->
     <string name="slash_clear_title">/clear — Очистить контекст</string>
     <string name="slash_clear_hint">модель забудет прошлые сообщения, история останется</string>

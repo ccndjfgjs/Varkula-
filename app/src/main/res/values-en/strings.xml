@@ -80,6 +80,32 @@
     <string name="approve">Allow</string>
     <string name="reject">Reject</string>
 
+    <!-- Answer and actions -->
+    <string name="stop_answer">Stop answer</string>
+    <string name="answer_interrupted">The answer was interrupted</string>
+    <string name="answer_stopped">The answer was stopped</string>
+    <string name="unknown_error">Unknown error</string>
+    <string name="actions_title">Actions</string>
+    <string name="action_running">Running</string>
+    <string name="action_done">Done</string>
+    <string name="action_error">Error</string>
+    <string name="tool_list_files">List files</string>
+    <string name="tool_read_file">Read file</string>
+    <string name="tool_write_file">Write file</string>
+    <string name="tool_delete_file">Delete file</string>
+    <string name="tool_memory_search">Search memory</string>
+    <string name="tool_memory_add">Save to memory</string>
+    <string name="tool_skill_create">Create skill</string>
+    <string name="tool_web_fetch">Fetch page</string>
+    <string name="tool_web_search">Web search</string>
+    <string name="tool_open_url">Open link</string>
+    <string name="tool_browser_open">Open page</string>
+    <string name="tool_browser_read">Read page</string>
+    <string name="tool_browser_click">Click</string>
+    <string name="tool_browser_type">Type text</string>
+    <string name="tool_interrupted_unknown">Execution was interrupted, result unknown. Do not repeat this action automatically.</string>
+    <string name="tool_not_executed_stopped">Not executed: run stopped. Do not repeat this action automatically.</string>
+
     <!-- Slash commands in the input -->
     <string name="slash_clear_title">/clear — Clear context</string>
     <string name="slash_clear_hint">the model will forget previous messages, the history stays</string>

@@ -80,6 +80,32 @@
     <string name="approve">Erlauben</string>
     <string name="reject">Ablehnen</string>
 
+    <!-- Antwort und Aktionen -->
+    <string name="stop_answer">Antwort stoppen</string>
+    <string name="answer_interrupted">Die Antwort wurde unterbrochen</string>
+    <string name="answer_stopped">Die Antwort wurde gestoppt</string>
+    <string name="unknown_error">Unbekannter Fehler</string>
+    <string name="actions_title">Aktionen</string>
+    <string name="action_running">Wird ausgeführt</string>
+    <string name="action_done">Fertig</string>
+    <string name="action_error">Fehler</string>
+    <string name="tool_list_files">Dateien auflisten</string>
+    <string name="tool_read_file">Datei lesen</string>
+    <string name="tool_write_file">Datei schreiben</string>
+    <string name="tool_delete_file">Datei löschen</string>
+    <string name="tool_memory_search">Speicher durchsuchen</string>
+    <string name="tool_memory_add">Im Speicher speichern</string>
+    <string name="tool_skill_create">Fähigkeit erstellen</string>
+    <string name="tool_web_fetch">Seite laden</string>
+    <string name="tool_web_search">Websuche</string>
+    <string name="tool_open_url">Link öffnen</string>
+    <string name="tool_browser_open">Seite öffnen</string>
+    <string name="tool_browser_read">Seite lesen</string>
+    <string name="tool_browser_click">Klicken</string>
+    <string name="tool_browser_type">Text eingeben</string>
+    <string name="tool_interrupted_unknown">Ausführung unterbrochen, Ergebnis unbekannt. Wiederhole diese Aktion nicht automatisch.</string>
+    <string name="tool_not_executed_stopped">Nicht ausgeführt: Lauf gestoppt. Wiederhole diese Aktion nicht automatisch.</string>
+
     <!-- Schrägstrich-Befehle im Eingabefeld -->
     <string name="slash_clear_title">/clear — Kontext leeren</string>
     <string name="slash_clear_hint">das Modell vergisst frühere Nachrichten, die Historie bleibt</string>

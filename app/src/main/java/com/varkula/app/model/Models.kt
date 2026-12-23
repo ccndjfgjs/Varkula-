@@ -147,6 +147,10 @@ data class Attachment(val path: String, val mime: String)
 @Serializable
 enum class Role { USER, ASSISTANT, TOOL }
 
+/** Состояние ответа ассистента: обычный, прервался (ошибка/обрыв) или остановлен пользователем. */
+@Serializable
+enum class AnswerStatus { COMPLETE, INTERRUPTED, STOPPED }
+
 @Serializable
 data class ToolCall(val id: String, val name: String, val arguments: String)
 
@@ -162,6 +166,10 @@ data class ChatMessage(
     val thinking: String? = null,
     val thinkingSignature: String? = null,
     val isError: Boolean = false,
+    /** У ответа ассистента: COMPLETE — обычный, INTERRUPTED — обрыв, STOPPED — остановлен пользователем. */
+    val status: AnswerStatus = AnswerStatus.COMPLETE,
+    /** Причина обрыва (status = INTERRUPTED): показывается под частичным текстом. */
+    val errorText: String? = null,
     /** Навыки, которые пользователь вызвал через «@» в этом сообщении. */
     val skillIds: List<String> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),

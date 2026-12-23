@@ -8,7 +8,9 @@ import com.varkula.app.model.ReasoningLevel
 import com.varkula.app.model.Role
 import com.varkula.app.model.ToolCall
 import com.varkula.app.model.newId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -24,12 +26,18 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
 import java.util.TreeMap
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 class LlmException(message: String) : Exception(message)
 
@@ -87,24 +95,51 @@ class LlmClient(private val encodeImage: (Attachment) -> String) {
         }
     }
 
-    /** Отправляет запрос в режиме потока (SSE) и разбирает ответ по мере поступления. */
-    private fun <T> stream(url: String, headers: Map<String, String>, body: JsonObject, parse: (Sequence<String>) -> T): T {
+    /**
+     * Отправляет запрос в режиме потока (SSE) и разбирает ответ по мере поступления.
+     * Отмена корутины (кнопка «Остановить») сразу обрывает и HTTP-запрос.
+     */
+    private suspend fun <T> stream(url: String, headers: Map<String, String>, body: JsonObject, parse: (Sequence<String>) -> T): T {
         val req = Request.Builder().url(url).post(body.toString().toRequestBody(jsonType))
             .header("Accept", "text/event-stream")
         headers.forEach { (k, v) -> req.header(k, v) }
-        http.newCall(req.build()).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                val text = resp.body?.string().orEmpty()
-                throw LlmException("Ошибка API (HTTP ${resp.code}): ${text.take(600)}")
-            }
-            val source = resp.body ?: throw LlmException("Пустой ответ API")
-            return source.charStream().buffered().useLines { lines -> parse(lines) }
+        val call = http.newCall(req.build())
+        return suspendCancellableCoroutine { cont ->
+            // Кнопка «Остановить» отменяет корутину — OkHttp-запрос обрывается сразу, а не по таймауту.
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (!cont.isActive) return
+                    if (call.isCanceled()) {
+                        cont.cancel(CancellationException("Запрос остановлен пользователем"))
+                    } else {
+                        cont.resumeWithException(e)
+                    }
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = try {
+                        response.use { resp ->
+                            if (!resp.isSuccessful) {
+                                val text = resp.body?.string().orEmpty()
+                                throw LlmException("Ошибка API (HTTP ${resp.code}): ${text.take(600)}")
+                            }
+                            val source = resp.body ?: throw LlmException("Пустой ответ API")
+                            source.charStream().buffered().useLines { lines -> parse(lines) }
+                        }
+                    } catch (e: Exception) {
+                        if (cont.isActive) cont.resumeWithException(e)
+                        return
+                    }
+                    if (cont.isActive) cont.resume(result)
+                }
+            })
         }
     }
 
     // ---------- OpenAI-совместимый протокол ----------
 
-    private fun openAi(
+    private suspend fun openAi(
         p: ProviderConfig,
         system: String,
         msgs: List<ChatMessage>,
@@ -199,7 +234,7 @@ class LlmClient(private val encodeImage: (Attachment) -> String) {
 
     // ---------- Anthropic (Claude) ----------
 
-    private fun anthropic(
+    private suspend fun anthropic(
         p: ProviderConfig,
         system: String,
         msgs: List<ChatMessage>,
