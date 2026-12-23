@@ -57,7 +57,7 @@ fun ModelSwitchDialog(
         }
         loading = true
         try {
-            val list = fetchModels(p)
+            val list = fetchModels(p, ctx)
             if (selectedId == p.id) models = list
         } catch (e: Exception) {
             if (selectedId == p.id) loadError = e.message ?: ctx.getString(R.string.load_models_failed)

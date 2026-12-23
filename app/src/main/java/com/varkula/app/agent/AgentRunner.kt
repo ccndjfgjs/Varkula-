@@ -75,7 +75,7 @@ class AgentRunner(
         store.update { s ->
             s.copy(chats = s.chats.map { c ->
                 if (c.id == chatId && c.title == "Новый чат") {
-                    c.copy(title = text.lineSequence().firstOrNull().orEmpty().take(40).ifBlank { "Чат" })
+                    c.copy(title = text.lineSequence().firstOrNull().orEmpty().take(40).ifBlank { l10n.getString(R.string.chat_fallback_title) })
                 } else c
             })
         }
@@ -99,7 +99,7 @@ class AgentRunner(
                 val chat = s.chats.firstOrNull { it.id == chatId } ?: return null
                 val project = s.projects.firstOrNull { it.id == chat.projectId }
                 val provider = s.providers.firstOrNull { it.id == s.settings.activeProviderId }
-                    ?: throw IllegalStateException("Не выбран провайдер API. Добавьте его в разделе «Провайдеры API».")
+                    ?: throw IllegalStateException(l10n.getString(R.string.error_no_provider))
 
                 // Пустое сообщение-заглушка показывает ответ по мере поступления.
                 val streamId = newId()
@@ -220,7 +220,7 @@ class AgentRunner(
         )
 
         val tool = tools.firstOrNull { it.spec.name == call.name }
-            ?: return result("Неизвестный инструмент: ${call.name}", error = true)
+            ?: return result(l10n.getString(R.string.tool_unknown, call.name), error = true)
 
         if (needsApproval(autonomy, tool.risk)) {
             val req = ApprovalRequest(newId(), call.name, call.arguments, tool.risk, CompletableDeferred())
@@ -230,7 +230,7 @@ class AgentRunner(
             } finally {
                 pending.value = null
             }
-            if (!approved) return result("Пользователь отклонил это действие.", error = true)
+            if (!approved) return result(l10n.getString(R.string.tool_denied_by_user), error = true)
         }
 
         val ctx = ToolContext(store, http, fsFor(project, generalFolder), project, openUrl, browser, chatBaseIds)
@@ -240,7 +240,7 @@ class AgentRunner(
             // Остановка пользователем не является ошибкой инструмента: отмену пробрасываем наверх.
             throw e
         } catch (e: Exception) {
-            result("Ошибка: ${e.message}", error = true)
+            result(l10n.getString(R.string.tool_error_prefix, e.message ?: unknownError()), error = true)
         }
     }
 

@@ -7,6 +7,8 @@ import android.os.Build
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.varkula.app.R
+import com.varkula.app.i18n.AppLocale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -35,14 +37,15 @@ private val updateHttp = OkHttpClient.Builder()
     .build()
 
 /** Последний опубликованный релиз или null, если APK-файла в нём нет. */
-suspend fun fetchLatestRelease(): ReleaseInfo? = withContext(Dispatchers.IO) {
+suspend fun fetchLatestRelease(context: Context): ReleaseInfo? = withContext(Dispatchers.IO) {
+    val l10n = AppLocale.localizedContext(context)
     val req = Request.Builder()
         .url("https://api.github.com/repos/$RELEASE_REPO/releases/latest")
         .header("Accept", "application/vnd.github+json")
         .build()
     updateHttp.newCall(req).execute().use { resp ->
         if (resp.code == 404) return@withContext null
-        if (!resp.isSuccessful) throw LlmException("Не удалось проверить обновления (HTTP ${resp.code})")
+        if (!resp.isSuccessful) throw LlmException(l10n.getString(R.string.update_check_http, resp.code))
         parseRelease(resp.body?.string().orEmpty())
     }
 }
@@ -77,13 +80,14 @@ fun isNewerVersion(remote: String, current: String): Boolean {
  */
 suspend fun downloadApk(context: Context, release: ReleaseInfo, onProgress: (Int) -> Unit = {}): File =
     withContext(Dispatchers.IO) {
+        val l10n = AppLocale.localizedContext(context)
         val dir = File(context.cacheDir, "update").apply { mkdirs() }
         val target = File(dir, RELEASE_APK_NAME)
         target.delete()
         val req = Request.Builder().url(release.apkUrl).build()
         updateHttp.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) throw LlmException("Не удалось скачать обновление (HTTP ${resp.code})")
-            val body = resp.body ?: throw LlmException("Пустой файл обновления")
+            if (!resp.isSuccessful) throw LlmException(l10n.getString(R.string.update_download_http, resp.code))
+            val body = resp.body ?: throw LlmException(l10n.getString(R.string.update_download_empty))
             val total = body.contentLength()
             var done = 0L
             var lastPercent = -1

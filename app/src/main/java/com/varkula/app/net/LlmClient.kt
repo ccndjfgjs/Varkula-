@@ -1,5 +1,8 @@
 package com.varkula.app.net
 
+import android.content.Context
+import com.varkula.app.R
+import com.varkula.app.i18n.AppLocale
 import com.varkula.app.model.Attachment
 import com.varkula.app.model.ChatMessage
 import com.varkula.app.model.Protocol
@@ -72,7 +75,10 @@ internal fun imagesToSend(msgs: List<ChatMessage>): Set<String> =
     msgs.flatMap { m -> m.attachments.filter { it.mime.startsWith("image/") }.map { it.path } }
         .takeLast(MAX_IMAGES_PER_REQUEST).toSet()
 
-class LlmClient(private val encodeImage: (Attachment) -> String) {
+class LlmClient(private val encodeImage: (Attachment) -> String, context: Context) {
+
+    /** Локализованный контекст для сообщений об ошибках, которые показываются в чате. */
+    private val l10n by lazy { AppLocale.localizedContext(context) }
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -122,9 +128,9 @@ class LlmClient(private val encodeImage: (Attachment) -> String) {
                         response.use { resp ->
                             if (!resp.isSuccessful) {
                                 val text = resp.body?.string().orEmpty()
-                                throw LlmException("Ошибка API (HTTP ${resp.code}): ${text.take(600)}")
+                                throw LlmException(l10n.getString(R.string.api_error_http, resp.code, text.take(600)))
                             }
-                            val source = resp.body ?: throw LlmException("Пустой ответ API")
+                            val source = resp.body ?: throw LlmException(l10n.getString(R.string.api_empty_response))
                             source.charStream().buffered().useLines { lines -> parse(lines) }
                         }
                     } catch (e: Exception) {
@@ -351,7 +357,13 @@ class LlmClient(private val encodeImage: (Attachment) -> String) {
             "${p.baseUrl.trimEnd('/')}/messages",
             mapOf("x-api-key" to p.apiKey, "anthropic-version" to "2023-06-01"),
             body,
-        ) { lines -> accumulateAnthropic(lines, onDelta) }
+        ) { lines ->
+            accumulateAnthropic(
+                lines,
+                streamError = { l10n.getString(R.string.api_stream_error_anthropic, it) },
+                onDelta = onDelta,
+            )
+        }
     }
 }
 
@@ -422,7 +434,11 @@ private class AnthropicBlock(val type: String, val id: String, val name: String)
 }
 
 /** Собирает ответ Anthropic-потока: текст отдаётся через onDelta, блоки инструментов и размышления — целиком. */
-internal fun accumulateAnthropic(lines: Sequence<String>, onDelta: (String) -> Unit): LlmReply {
+internal fun accumulateAnthropic(
+    lines: Sequence<String>,
+    streamError: (String) -> String = { "Ошибка потока Anthropic: $it" },
+    onDelta: (String) -> Unit,
+): LlmReply {
     val blocks = TreeMap<Int, AnthropicBlock>()
     val text = StringBuilder()
     for (ev in parseSse(lines)) {
@@ -451,7 +467,7 @@ internal fun accumulateAnthropic(lines: Sequence<String>, onDelta: (String) -> U
                     "signature_delta" -> d["signature"]?.jsonPrimitive?.contentOrNull?.let { b.signature = it }
                 }
             }
-            "error" -> throw LlmException("Ошибка потока Anthropic: ${ev.data.take(600)}")
+            "error" -> throw LlmException(streamError(ev.data.take(600)))
         }
     }
     var thinking: String? = null

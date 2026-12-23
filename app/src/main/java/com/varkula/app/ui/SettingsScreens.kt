@@ -218,6 +218,7 @@ private fun ProviderEditor(
         try {
             val list = fetchModels(
                 ProviderConfig(name = name, protocol = protocol, baseUrl = baseUrl.trim(), apiKey = apiKey.trim(), model = model),
+                ctx,
             )
             models = list
             // Если поле модели пустое или введённой модели нет в списке провайдера — подставляем первую доступную.

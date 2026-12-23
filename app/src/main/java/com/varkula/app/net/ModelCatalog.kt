@@ -1,5 +1,8 @@
 package com.varkula.app.net
 
+import android.content.Context
+import com.varkula.app.R
+import com.varkula.app.i18n.AppLocale
 import com.varkula.app.model.Protocol
 import com.varkula.app.model.ProviderConfig
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +25,8 @@ private val catalogHttp = OkHttpClient.Builder()
  * Список моделей, доступных по ключу провайдера: GET {baseUrl}/models.
  * Для OpenAI-совместимых API (включая Gemini и OpenRouter) и для Anthropic формат ответа одинаковый: { "data": [ { "id": ... } ] }.
  */
-suspend fun fetchModels(p: ProviderConfig): List<String> = withContext(Dispatchers.IO) {
+suspend fun fetchModels(p: ProviderConfig, context: Context): List<String> = withContext(Dispatchers.IO) {
+    val l10n = AppLocale.localizedContext(context)
     val base = p.baseUrl.trim().trimEnd('/')
     val req = Request.Builder().url("$base/models").get().header("Accept", "application/json")
     when (p.protocol) {
@@ -31,15 +35,15 @@ suspend fun fetchModels(p: ProviderConfig): List<String> = withContext(Dispatche
     }
     catalogHttp.newCall(req.build()).execute().use { resp ->
         val text = resp.body?.string().orEmpty()
-        if (!resp.isSuccessful) throw LlmException("Не удалось загрузить модели (HTTP ${resp.code}): ${text.take(300)}")
-        parseModelIds(text)
+        if (!resp.isSuccessful) throw LlmException(l10n.getString(R.string.models_load_http, resp.code, text.take(300)))
+        parseModelIds(text, l10n.getString(R.string.models_bad_response))
     }
 }
 
 /** Достаёт id моделей из ответа вида { "data": [ { "id": "..." } ] }; префикс «models/» (Gemini) убирается. */
-internal fun parseModelIds(json: String): List<String> {
+internal fun parseModelIds(json: String, badResponse: String = "Неожиданный ответ сервера со списком моделей"): List<String> {
     val root = Json.parseToJsonElement(json).jsonObject
-    val data = root["data"]?.jsonArray ?: throw LlmException("Неожиданный ответ сервера со списком моделей")
+    val data = root["data"]?.jsonArray ?: throw LlmException(badResponse)
     return data.mapNotNull { el ->
         el.jsonObject["id"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/")?.takeIf { it.isNotBlank() }
     }.distinct().sorted()

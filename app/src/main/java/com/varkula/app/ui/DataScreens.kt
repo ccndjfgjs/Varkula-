@@ -51,6 +51,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.varkula.app.R
 import com.varkula.app.model.AppState
 import com.varkula.app.model.MemoryBase
 import com.varkula.app.model.MemoryType
@@ -68,23 +70,23 @@ fun MemoryScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null
 
     if (base == null) {
         ScreenScaffold(
-            "Память",
+            stringResource(R.string.nav_memory),
             onMenu,
             actions = {
-                IconButton(onClick = { creating = true }) { Icon(Icons.Default.Add, contentDescription = "Создать базу") }
+                IconButton(onClick = { creating = true }) { Icon(Icons.Default.Add, contentDescription = stringResource(R.string.memory_create_base)) }
             },
         ) {
             Text(
-                "Базы памяти подключаются к проектам. Агент записывает туда факты сам, а вы можете добавлять и удалять их вручную.",
+                stringResource(R.string.memory_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (state.memoryBases.isEmpty()) {
                 EmptyState(
                     icon = Icons.Default.Storage,
-                    title = "Памяти пока нет",
-                    text = "Создайте базу, чтобы агент помнил факты о вас и ваших проектах.",
-                    actionLabel = "Создать базу",
+                    title = stringResource(R.string.memory_empty_title),
+                    text = stringResource(R.string.memory_empty_text),
+                    actionLabel = stringResource(R.string.memory_create_base),
                     onAction = { creating = true },
                 )
             } else {
@@ -93,11 +95,14 @@ fun MemoryScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null
                         AppCard(onClick = { openId = b.id }) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(b.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                                StatusChip(b.type.label)
+                                StatusChip(stringResource(b.type.labelRes))
                             }
+                            val scope = b.projectId
+                                ?.let { id -> state.projects.firstOrNull { it.id == id }?.name }
+                                ?.let { stringResource(R.string.project_, it) }
+                                ?: stringResource(R.string.personal)
                             Text(
-                                (b.projectId?.let { id -> "Проект: " + state.projects.firstOrNull { it.id == id }?.name } ?: "Личная") +
-                                    " · Фактов: ${b.facts.size}",
+                                stringResource(R.string.memory_card_line, scope, b.facts.size),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -108,7 +113,7 @@ fun MemoryScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null
         }
         if (creating) {
             ScopedNameDialog(
-                title = "Новая база памяти",
+                title = stringResource(R.string.memory_new_base),
                 projects = state.projects,
                 onConfirm = { name, projectId, type ->
                     vm.upsertMemoryBase(MemoryBase(name = name, projectId = projectId, type = type))
@@ -128,6 +133,8 @@ private fun MemoryBaseDetail(vm: AppViewModel, base: MemoryBase, onBack: () -> U
     var status by remember(base.id) { mutableStateOf<String?>(null) }
     var confirmConvert by remember(base.id) { mutableStateOf(false) }
     val other = if (base.type == MemoryType.SQLITE) MemoryType.PLAIN else MemoryType.SQLITE
+    val otherLabel = stringResource(other.labelRes)
+    val ctx = LocalContext.current
     ScreenScaffold(
         base.name,
         onMenu,
@@ -135,15 +142,15 @@ private fun MemoryBaseDetail(vm: AppViewModel, base: MemoryBase, onBack: () -> U
             IconButton(onClick = {
                 vm.deleteMemoryBase(base.id)
                 onBack()
-            }) { Icon(Icons.Default.Delete, contentDescription = "Удалить базу") }
+            }) { Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.memory_delete_base)) }
         },
     ) {
-        TextButton(onClick = onBack) { Text("← Ко всем базам") }
+        TextButton(onClick = onBack) { Text(stringResource(R.string.memory_back_all)) }
         AppCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                StatusChip(base.type.label)
+                StatusChip(stringResource(base.type.labelRes))
                 Text(
-                    base.type.description,
+                    stringResource(base.type.descriptionRes),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 8.dp),
@@ -151,13 +158,13 @@ private fun MemoryBaseDetail(vm: AppViewModel, base: MemoryBase, onBack: () -> U
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { confirmConvert = true }) {
-                    Text("Перевести в «${other.label}»")
+                    Text(stringResource(R.string.memory_convert_to, otherLabel))
                 }
                 if (base.type == MemoryType.SQLITE) {
                     OutlinedButton(onClick = {
                         val n = vm.rebuildMemoryIndex()
-                        status = "Индекс пересобран: фактов $n"
-                    }) { Text("Пересобрать индекс") }
+                        status = ctx.getString(R.string.memory_index_rebuilt, n)
+                    }) { Text(stringResource(R.string.memory_rebuild_index)) }
                 }
             }
             status?.let {
@@ -168,7 +175,7 @@ private fun MemoryBaseDetail(vm: AppViewModel, base: MemoryBase, onBack: () -> U
             value = text,
             onValueChange = { text = it },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Новый факт") },
+            label = { Text(stringResource(R.string.memory_new_fact)) },
         )
         Button(
             enabled = text.isNotBlank(),
@@ -176,12 +183,12 @@ private fun MemoryBaseDetail(vm: AppViewModel, base: MemoryBase, onBack: () -> U
                 vm.addFact(base.id, text)
                 text = ""
             },
-        ) { Text("Добавить") }
+        ) { Text(stringResource(R.string.add)) }
         if (base.facts.isEmpty()) {
             EmptyState(
                 icon = Icons.Default.Star,
-                title = "Фактов пока нет",
-                text = "Добавьте факт вручную или дождитесь, когда агент что-то запомнит.",
+                title = stringResource(R.string.memory_no_facts_title),
+                text = stringResource(R.string.memory_no_facts_text),
             )
         } else {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -191,13 +198,13 @@ private fun MemoryBaseDetail(vm: AppViewModel, base: MemoryBase, onBack: () -> U
                             Column(Modifier.weight(1f)) {
                                 Text(f.text, style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    if (f.fromAgent) "Записано агентом" else "Добавлено вручную",
+                                    if (f.fromAgent) stringResource(R.string.memory_fact_agent) else stringResource(R.string.memory_fact_manual),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             IconButton(onClick = { vm.deleteFact(base.id, f.id) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Удалить факт")
+                                Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.memory_delete_fact))
                             }
                         }
                     }
@@ -208,21 +215,18 @@ private fun MemoryBaseDetail(vm: AppViewModel, base: MemoryBase, onBack: () -> U
     if (confirmConvert) {
         AlertDialog(
             onDismissRequest = { confirmConvert = false },
-            title = { Text("Перевести базу?") },
+            title = { Text(stringResource(R.string.memory_convert_title)) },
             text = {
-                Text(
-                    "База «${base.name}» перейдёт в тип «${other.label}». " +
-                        "Все факты (${base.facts.size}) сохранятся; изменится только способ хранения и поиска."
-                )
+                Text(stringResource(R.string.memory_convert_text, base.name, otherLabel, base.facts.size))
             },
             confirmButton = {
                 Button(onClick = {
                     vm.convertMemoryBase(base.id, other)
-                    status = "База переведена в «${other.label}»"
+                    status = ctx.getString(R.string.memory_converted, otherLabel)
                     confirmConvert = false
-                }) { Text("Перевести") }
+                }) { Text(stringResource(R.string.memory_convert_action)) }
             },
-            dismissButton = { TextButton(onClick = { confirmConvert = false }) { Text("Отмена") } },
+            dismissButton = { TextButton(onClick = { confirmConvert = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
@@ -234,25 +238,25 @@ fun SkillsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null
     var editing by remember { mutableStateOf<Skill?>(null) }
 
     ScreenScaffold(
-        "Навыки",
+        stringResource(R.string.nav_skills),
         onMenu,
         actions = {
             IconButton(onClick = { editing = Skill(name = "", description = "", instructions = "") }) {
-                Icon(Icons.Default.Add, contentDescription = "Создать навык")
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.skills_create))
             }
         },
     ) {
         Text(
-            "Навык — сохранённая процедура, которую агент учитывает в ответах. Агент может создавать навыки сам.",
+            stringResource(R.string.skills_intro),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (state.skills.isEmpty()) {
             EmptyState(
                 icon = Icons.Default.Build,
-                title = "Навыков пока нет",
-                text = "Опишите повторяющуюся задачу, и агент будет действовать по вашей инструкции.",
-                actionLabel = "Создать навык",
+                title = stringResource(R.string.skills_empty_title),
+                text = stringResource(R.string.skills_empty_text),
+                actionLabel = stringResource(R.string.skills_create),
                 onAction = { editing = Skill(name = "", description = "", instructions = "") },
             )
         } else {
@@ -268,7 +272,7 @@ fun SkillsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 if (s.createdByAgent) {
-                                    StatusChip("Создан агентом")
+                                    StatusChip(stringResource(R.string.skill_created_by_agent))
                                 }
                             }
                             Switch(checked = s.enabled, onCheckedChange = { vm.upsertSkill(s.copy(enabled = it)) })
@@ -310,18 +314,18 @@ private fun SkillEditor(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (exists) "Навык" else "Новый навык") },
+        title = { Text(stringResource(if (exists) R.string.skill_edit_title else R.string.skill_new_title)) },
         text = {
             Column(
                 Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Название") }, singleLine = true)
-                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Когда применять") })
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.name_label)) }, singleLine = true)
+                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text(stringResource(R.string.skill_when_label)) })
                 OutlinedTextField(
                     value = instructions,
                     onValueChange = { instructions = it },
-                    label = { Text("Инструкции") },
+                    label = { Text(stringResource(R.string.skill_instructions_label)) },
                     modifier = Modifier.heightIn(min = 120.dp),
                 )
             }
@@ -332,12 +336,12 @@ private fun SkillEditor(
                 onClick = {
                     onSave(initial.copy(name = name.trim(), description = description.trim(), instructions = instructions.trim()))
                 },
-            ) { Text("Сохранить") }
+            ) { Text(stringResource(R.string.save)) }
         },
         dismissButton = {
             Row {
-                if (exists) TextButton(onClick = onDelete) { Text("Удалить") }
-                TextButton(onClick = onDismiss) { Text("Отмена") }
+                if (exists) TextButton(onClick = onDelete) { Text(stringResource(R.string.delete)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
             }
         },
     )
@@ -359,23 +363,23 @@ fun ProjectsScreen(
 
     if (project == null) {
         ScreenScaffold(
-            "Проекты",
+            stringResource(R.string.nav_projects),
             onMenu,
             actions = {
-                IconButton(onClick = { creating = true }) { Icon(Icons.Default.Add, contentDescription = "Создать проект") }
+                IconButton(onClick = { creating = true }) { Icon(Icons.Default.Add, contentDescription = stringResource(R.string.project_create)) }
             },
         ) {
             Text(
-                "Проект — отдельная рабочая папка агента со своими инструкциями, памятью и навыками.",
+                stringResource(R.string.projects_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (state.projects.isEmpty()) {
                 EmptyState(
                     icon = Icons.Default.Folder,
-                    title = "Проектов пока нет",
-                    text = "Создайте проект для отдельной задачи: у него будут свои инструкции и файлы.",
-                    actionLabel = "Создать проект",
+                    title = stringResource(R.string.projects_empty_title),
+                    text = stringResource(R.string.projects_empty_text),
+                    actionLabel = stringResource(R.string.project_create),
                     onAction = { creating = true },
                 )
             } else {
@@ -384,7 +388,7 @@ fun ProjectsScreen(
                         AppCard(onClick = { openId = p.id }) {
                             Text(p.name, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "Базы памяти: ${p.memoryBaseIds.size} · Навыки: ${p.skillIds.size}",
+                                stringResource(R.string.project_card_counts, p.memoryBaseIds.size, p.skillIds.size),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -395,7 +399,7 @@ fun ProjectsScreen(
         }
         if (creating) {
             NameDialog(
-                title = "Новый проект",
+                title = stringResource(R.string.project_new_title),
                 onConfirm = {
                     vm.upsertProject(Project(name = it))
                     creating = false
@@ -455,56 +459,56 @@ private fun ProjectEditor(
     }
 
     ScreenScaffold(
-        "Проект",
+        stringResource(R.string.project_title),
         onMenu,
         scroll = true,
         actions = {
-            IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, contentDescription = "Удалить проект") }
+            IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.project_delete)) }
         },
     ) {
-        TextButton(onClick = onBack) { Text("← Ко всем проектам") }
+        TextButton(onClick = onBack) { Text(stringResource(R.string.project_back_all)) }
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
-            label = { Text("Название") },
+            label = { Text(stringResource(R.string.name_label)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
             value = instructions,
             onValueChange = { instructions = it },
-            label = { Text("Инструкции для агента") },
+            label = { Text(stringResource(R.string.project_instructions_label)) },
             modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
         )
 
-        Text("Папка на устройстве", style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.project_folder_title), style = MaterialTheme.typography.titleSmall)
         Text(
             folder?.let { DocumentFile.fromTreeUri(ctx, Uri.parse(it))?.name }
-                ?: "Не выбрана: агент пишет во внутреннюю папку приложения",
+                ?: stringResource(R.string.project_folder_none),
             style = MaterialTheme.typography.bodySmall,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { folderPicker.launch(null) }) {
-                Text(if (folder == null) "Выбрать папку" else "Сменить папку")
+                Text(stringResource(if (folder == null) R.string.choose_folder else R.string.change_folder))
             }
-            if (folder != null) TextButton(onClick = { folder = null }) { Text("Сбросить") }
+            if (folder != null) TextButton(onClick = { folder = null }) { Text(stringResource(R.string.reset)) }
         }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Базы памяти", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            TextButton(onClick = { createBase = true }) { Text("Новая база") }
+            Text(stringResource(R.string.project_memory_bases), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = { createBase = true }) { Text(stringResource(R.string.project_new_base)) }
         }
         Text(
-            "Отметки сохраняются сразу. Можно выбрать базу проекта или личную.",
+            stringResource(R.string.project_memory_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (state.memoryBases.isEmpty()) {
-            Text("Баз памяти пока нет", style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.memory_bases_none), style = MaterialTheme.typography.bodySmall)
         }
         state.memoryBases.forEach { b ->
             CheckRow(
-                "${b.name} · ${b.type.label}, фактов: ${b.facts.size}",
+                stringResource(R.string.project_memory_row, b.name, stringResource(b.type.labelRes), b.facts.size),
                 b.id in bases,
             ) { on ->
                 val newBases = if (on) bases + b.id else bases - b.id
@@ -512,16 +516,16 @@ private fun ProjectEditor(
                 vm.upsertProject(project.copy(memoryBaseIds = newBases, skillIds = skills))
             }
         }
-        TextButton(onClick = onOpenMemory) { Text("Открыть раздел «Память»") }
+        TextButton(onClick = onOpenMemory) { Text(stringResource(R.string.project_open_memory)) }
 
-        Text("Навыки", style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.nav_skills), style = MaterialTheme.typography.titleSmall)
         Text(
-            "Отметки сохраняются сразу.",
+            stringResource(R.string.project_marks_saved_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (state.skills.isEmpty()) {
-            Text("Навыков пока нет (раздел «Навыки»)", style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.project_skills_none), style = MaterialTheme.typography.bodySmall)
         }
         state.skills.forEach { s ->
             CheckRow(s.name, s.id in skills) { on ->
@@ -531,15 +535,15 @@ private fun ProjectEditor(
             }
         }
 
-        Text("Чаты проекта", style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.project_chats_title), style = MaterialTheme.typography.titleSmall)
         if (projectChats.isEmpty()) {
-            Text("Чатов в проекте пока нет", style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.project_chats_none), style = MaterialTheme.typography.bodySmall)
         }
         projectChats.forEach { chat ->
             AppCard(onClick = { onPickChat(chat.id) }) {
                 Text(chat.title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                 Text(
-                    "Сообщений: ${chat.messages.size}",
+                    stringResource(R.string.project_chat_messages, chat.messages.size),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -548,7 +552,7 @@ private fun ProjectEditor(
 
         if (hasChanges) {
             Text(
-                "Есть несохранённые изменения — нажмите «Сохранить»",
+                stringResource(R.string.project_unsaved),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(top = 8.dp),
@@ -567,14 +571,14 @@ private fun ProjectEditor(
                         skillIds = skills,
                     )
                 )
-            }) { Text("Сохранить") }
-            OutlinedButton(onClick = onOpenChat) { Text("Чат в проекте") }
+            }) { Text(stringResource(R.string.save)) }
+            OutlinedButton(onClick = onOpenChat) { Text(stringResource(R.string.project_open_chat)) }
         }
     }
 
     if (createBase) {
         ScopedNameDialog(
-            title = "Новая база памяти",
+            title = stringResource(R.string.memory_new_base),
             projects = state.projects,
             initialProjectId = project.id,
             onConfirm = { baseName, projectId, type ->
@@ -593,21 +597,18 @@ private fun ProjectEditor(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Удалить проект?") },
+            title = { Text(stringResource(R.string.project_delete_title)) },
             text = {
-                Text(
-                    "Проект «${project.name}» будет удалён. Его чаты останутся и станут обычными; " +
-                        "базы памяти и навыки не удалятся."
-                )
+                Text(stringResource(R.string.project_delete_text, project.name))
             },
             confirmButton = {
                 Button(onClick = {
                     confirmDelete = false
                     vm.deleteProject(project.id)
                     onBack()
-                }) { Text("Удалить") }
+                }) { Text(stringResource(R.string.delete)) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Отмена") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
@@ -632,23 +633,23 @@ fun FilesScreen(vm: AppViewModel, onMenu: (() -> Unit)? = null) {
     var viewing by remember { mutableStateOf<File?>(null) }
 
     ScreenScaffold(
-        "Файлы агента",
+        stringResource(R.string.nav_files),
         onMenu,
         actions = {
-            IconButton(onClick = { refresh++ }) { Icon(Icons.Default.Refresh, contentDescription = "Обновить") }
+            IconButton(onClick = { refresh++ }) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh)) }
         },
     ) {
         Text(
-            "Файлы, которые агент создаёт и редактирует. Хранятся в приватной папке приложения.",
+            stringResource(R.string.files_intro),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (files.isEmpty()) {
             EmptyState(
                 icon = Icons.Default.InsertDriveFile,
-                title = "Файлов пока нет",
-                text = "Здесь появятся файлы, которые создаст агент. Нажмите «Обновить», когда он что-то создаст.",
-                actionLabel = "Обновить",
+                title = stringResource(R.string.files_empty_title),
+                text = stringResource(R.string.files_empty_text),
+                actionLabel = stringResource(R.string.refresh),
                 onAction = { refresh++ },
             )
         } else {
@@ -660,7 +661,7 @@ fun FilesScreen(vm: AppViewModel, onMenu: (() -> Unit)? = null) {
                             Column(Modifier.padding(start = 12.dp)) {
                                 Text(f.relativeTo(vm.workspaceRoot).path, style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    "${f.length()} байт",
+                                    stringResource(R.string.files_size, f.length()),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -677,13 +678,14 @@ fun FilesScreen(vm: AppViewModel, onMenu: (() -> Unit)? = null) {
             onDismissRequest = { viewing = null },
             title = { Text(f.name) },
             text = {
+                val readFailed = stringResource(R.string.files_read_failed)
                 Text(
-                    runCatching { f.readText().take(20_000) }.getOrElse { "Не удалось прочитать файл" },
+                    runCatching { f.readText().take(20_000) }.getOrElse { readFailed },
                     fontFamily = FontFamily.Monospace,
                     modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
                 )
             },
-            confirmButton = { TextButton(onClick = { viewing = null }) { Text("Закрыть") } },
+            confirmButton = { TextButton(onClick = { viewing = null }) { Text(stringResource(R.string.close)) } },
         )
     }
 }

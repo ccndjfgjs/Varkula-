@@ -71,7 +71,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val runner = AgentRunner(
         store = store,
-        llm = LlmClient { att -> encodeImage(File(att.path)) },
+        llm = LlmClient({ att -> encodeImage(File(att.path), errorMessage = str(R.string.image_read_failed)) }, app),
         tools = buildTools(),
         http = OkHttpClient(),
         workspaceRoot = workspaceRoot,
@@ -123,7 +123,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             if (manual) updateStatus.value = str(R.string.update_checking)
             try {
-                val release = fetchLatestRelease()
+                val release = fetchLatestRelease(getApplication())
                 val current = BuildConfig.VERSION_NAME
                 if (release != null && isNewerVersion(release.version, current)) {
                     availableUpdate.value = release

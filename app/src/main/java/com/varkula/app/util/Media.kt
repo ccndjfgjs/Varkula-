@@ -16,7 +16,7 @@ fun Context.has(permission: String): Boolean =
  * Готовит изображение для API: уменьшает до [maxSide] по большей стороне,
  * перекодирует в JPEG и возвращает base64. Это экономит трафик и лимиты провайдеров.
  */
-fun encodeImage(file: File, maxSide: Int = 1600): String {
+fun encodeImage(file: File, maxSide: Int = 1600, errorMessage: String = "Не удалось прочитать изображение"): String {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     var sample = 1
@@ -25,7 +25,7 @@ fun encodeImage(file: File, maxSide: Int = 1600): String {
     val bitmap = BitmapFactory.decodeFile(
         file.path,
         BitmapFactory.Options().apply { inSampleSize = sample },
-    ) ?: throw IllegalArgumentException("Не удалось прочитать изображение")
+    ) ?: throw IllegalArgumentException(errorMessage)
 
     val out = ByteArrayOutputStream()
     bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)

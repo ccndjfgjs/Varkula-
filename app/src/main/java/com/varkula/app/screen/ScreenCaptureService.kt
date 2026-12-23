@@ -18,6 +18,8 @@ import android.os.HandlerThread
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import com.varkula.app.R
+import com.varkula.app.i18n.AppLocale
 
 /** Foreground-сервис демонстрации экрана (тип mediaProjection, обязателен с Android 14). */
 class ScreenCaptureService : Service() {
@@ -92,17 +94,24 @@ class ScreenCaptureService : Service() {
     }
 
     private fun createChannel() {
-        val channel = NotificationChannel(CHANNEL_ID, "Демонстрация экрана", NotificationManager.IMPORTANCE_LOW)
+        val l10n = AppLocale.localizedContext(this)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            l10n.getString(R.string.screen_notif_channel),
+            NotificationManager.IMPORTANCE_LOW,
+        )
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    private fun notification(): Notification =
-        NotificationCompat.Builder(this, CHANNEL_ID)
+    private fun notification(): Notification {
+        val l10n = AppLocale.localizedContext(this)
+        return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentTitle("Varkula показывает экран")
-            .setContentText("Модель увидит экран, когда вы отправите сообщение")
+            .setContentTitle(l10n.getString(R.string.screen_notif_title))
+            .setContentText(l10n.getString(R.string.screen_notif_text))
             .setOngoing(true)
             .build()
+    }
 
     override fun onDestroy() {
         ScreenShare.active.value = false
