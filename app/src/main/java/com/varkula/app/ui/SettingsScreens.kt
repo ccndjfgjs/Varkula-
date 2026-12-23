@@ -48,7 +48,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -83,11 +82,9 @@ import androidx.compose.ui.res.stringResource
 import com.varkula.app.i18n.AppLocale
 import com.varkula.app.i18n.UiLanguage
 import com.varkula.app.model.AppState
-import com.varkula.app.model.AutonomyMode
 import com.varkula.app.model.Protocol
 import com.varkula.app.model.TtsEngine
 import com.varkula.app.model.ProviderConfig
-import com.varkula.app.model.ReasoningLevel
 import com.varkula.app.model.providerPresets
 import com.varkula.app.util.has
 
@@ -593,49 +590,6 @@ fun SettingsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = nu
     ScreenScaffold(stringResource(R.string.nav_settings), onMenu, scroll = true) {
         GeneralFolderCard(vm, state)
         UpdateCard(vm)
-        AppCard {
-            Text(stringResource(R.string.autonomy_mode), style = MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(R.string.autonomy_mode_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            AutonomyMode.entries.forEach { m ->
-                val selected = state.settings.autonomy == m
-                AppCard(selected = selected, onClick = { vm.updateSettings { it.copy(autonomy = m) } }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = selected, onClick = { vm.updateSettings { it.copy(autonomy = m) } })
-                        Column(Modifier.padding(start = 8.dp)) {
-                            Text(stringResource(m.labelRes), style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                stringResource(m.descriptionRes),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        AppCard {
-            Text(stringResource(R.string.reasoning_default), style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReasoningLevel.entries.forEach { lvl ->
-                    FilterChip(
-                        selected = state.settings.reasoning == lvl,
-                        onClick = { vm.updateSettings { it.copy(reasoning = lvl) } },
-                        label = { Text(stringResource(lvl.labelRes)) },
-                    )
-                }
-            }
-            Text(
-                stringResource(R.string.reasoning_default_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
         AppCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

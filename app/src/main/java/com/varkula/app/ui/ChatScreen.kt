@@ -362,7 +362,7 @@ fun ChatScreen(
                         }
                     }
                 }
-                // Нижняя панель у поля ввода: выбор модели и глубины рассуждения (4 уровня).
+                // Нижняя панель у поля ввода: модель, глубина рассуждения и режим автономии.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -387,6 +387,11 @@ fun ChatScreen(
                         value = state.settings.reasoning,
                         options = ReasoningLevel.entries.map { it to stringResource(it.labelRes) },
                     ) { lvl -> vm.updateSettings { it.copy(reasoning = lvl) } }
+                    ChoiceChip(
+                        label = stringResource(R.string.mode),
+                        value = state.settings.autonomy,
+                        options = AutonomyMode.entries.map { it to stringResource(it.labelRes) },
+                    ) { mode -> vm.updateSettings { it.copy(autonomy = mode) } }
                 }
             }
         },
@@ -398,12 +403,6 @@ fun ChatScreen(
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ChoiceChip(
-                    label = stringResource(R.string.mode),
-                    value = state.settings.autonomy,
-                    options = AutonomyMode.entries.map { it to stringResource(it.labelRes) },
-                ) { mode -> vm.updateSettings { it.copy(autonomy = mode) } }
-
                 FilterChip(
                     selected = voiceMode,
                     onClick = {
