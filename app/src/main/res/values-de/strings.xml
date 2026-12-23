@@ -151,6 +151,15 @@
     <string name="browse_self">Ich steuere selbst</string>
     <string name="browser_agent_waits">Agent wartet. Steuern Sie die Seite per Berührung.</string>
     <string name="browser_agent_can">Der Agent kann die Seite steuern.</string>
+    <string name="browser_owner_agent">Der Agent steuert</string>
+    <string name="browser_owner_user">Sie steuern</string>
+    <string name="browser_owner_user_hint">Der Agent interagiert nicht mit der Seite.</string>
+    <string name="browser_take_control">Steuerung übernehmen</string>
+    <string name="browser_give_agent">An den Agenten übergeben</string>
+    <string name="open_browser">Browser öffnen</string>
+    <string name="browser_denied_user">Nicht ausgeführt: Die Seite wird vom Benutzer gesteuert.</string>
+    <string name="browser_not_ready">Browser ist nicht bereit: Öffnen Sie eine Seite mit browser_open und versuchen Sie es erneut</string>
+    <string name="browser_unknown_result">Ergebnis unbekannt: Die Seite hat nicht geantwortet. Prüfen Sie die Seite.</string>
 
     <!-- API-Anbieter -->
     <string name="provider_line">%1$s · %2$s</string>

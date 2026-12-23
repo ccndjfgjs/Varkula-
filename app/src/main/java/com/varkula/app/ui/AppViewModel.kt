@@ -46,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -94,6 +95,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Текст ответа, который озвучивается сейчас (нужен кнопке у сообщения, чтобы показать «стоп»). */
     val speakingText = MutableStateFlow<String?>(null)
     val notice = MutableStateFlow<String?>(null)
+
+    /** Черновики сообщений по чатам: переживают уход в браузер и возврат в чат. */
+    private val _drafts = MutableStateFlow<Map<String, String>>(emptyMap())
+    val drafts: StateFlow<Map<String, String>> = _drafts
+
+    fun setDraft(chatId: String, text: String) {
+        _drafts.update { if (text.isEmpty()) it - chatId else it + (chatId to text) }
+    }
 
     /** Найденная новая версия приложения; диалог показывается, пока пользователь не решил. */
     val availableUpdate = MutableStateFlow<ReleaseInfo?>(null)

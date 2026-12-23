@@ -151,6 +151,15 @@
     <string name="browse_self">Управляю сам</string>
     <string name="browser_agent_waits">Агент ждёт. Управляйте страницей касанием.</string>
     <string name="browser_agent_can">Агент может управлять страницей.</string>
+    <string name="browser_owner_agent">Управляет агент</string>
+    <string name="browser_owner_user">Управляете вы</string>
+    <string name="browser_owner_user_hint">Агент не взаимодействует со страницей.</string>
+    <string name="browser_take_control">Взять управление</string>
+    <string name="browser_give_agent">Передать агенту</string>
+    <string name="open_browser">Открыть браузер</string>
+    <string name="browser_denied_user">Не выполнено: страницей управляет пользователь.</string>
+    <string name="browser_not_ready">Браузер не готов: откройте страницу командой browser_open и повторите</string>
+    <string name="browser_unknown_result">Результат неизвестен: страница не ответила. Проверьте страницу.</string>
 
     <!-- Провайдеры API -->
     <string name="provider_line">%1$s · %2$s</string>

@@ -105,6 +105,8 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
     val currentChatId by vm.currentChatId.collectAsState()
     var screen by rememberSaveable { mutableStateOf(Screen.CHATS) }
     var newChatOpen by rememberSaveable { mutableStateOf(false) }
+    // Браузер открыт из чата: кнопка «назад» возвращает в чат (черновик и вкладка сохраняются).
+    var browserFromChat by rememberSaveable { mutableStateOf(false) }
     val appCtx = LocalContext.current
     // Системный диалог демонстрации экрана: пользователь выбирает окно или экран.
     val screenConsent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -161,7 +163,15 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
         drawerScope.launch { drawerState.close() }
     }
 
-    BackHandler(enabled = screen !in TABS) { go(parentOf(screen)) }
+    BackHandler(enabled = screen !in TABS) {
+        if (screen == Screen.BROWSER) {
+            val toChat = browserFromChat
+            browserFromChat = false
+            go(if (toChat) Screen.CHAT else parentOf(screen))
+        } else {
+            go(parentOf(screen))
+        }
+    }
 
     if (newChatOpen) {
         NewChatDialog(
@@ -235,12 +245,26 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                     onOpenMemory = { go(Screen.MEMORY) },
                 )
                 Screen.MEMORY -> MemoryScreen(vm, state, onMenu = null)
-                Screen.MORE -> MoreScreen(onOpen = { go(it) })
-                Screen.CHAT -> ChatScreen(vm, state, currentChatId, onMenu = { go(Screen.CHATS) })
+                Screen.MORE -> MoreScreen(onOpen = { s ->
+                    if (s == Screen.BROWSER) browserFromChat = false
+                    go(s)
+                })
+                Screen.CHAT -> ChatScreen(
+                    vm, state, currentChatId,
+                    onMenu = { go(Screen.CHATS) },
+                    onOpenBrowser = {
+                        browserFromChat = true
+                        go(Screen.BROWSER)
+                    },
+                )
                 Screen.SKILLS -> SkillsScreen(vm, state, onMenu = { go(Screen.MORE) })
                 Screen.PROVIDERS -> ProvidersScreen(vm, state, onMenu = { go(Screen.MORE) })
                 Screen.FILES -> FilesScreen(vm, onMenu = { go(Screen.MORE) })
-                Screen.BROWSER -> BrowserScreen(vm, onMenu = { go(Screen.MORE) })
+                Screen.BROWSER -> BrowserScreen(vm, onMenu = {
+                    val toChat = browserFromChat
+                    browserFromChat = false
+                    go(if (toChat) Screen.CHAT else Screen.MORE)
+                })
                 Screen.PERMISSIONS -> PermissionsScreen(onMenu = { go(Screen.MORE) })
                 Screen.SETTINGS -> SettingsScreen(vm, state, onMenu = { go(Screen.MORE) })
             }

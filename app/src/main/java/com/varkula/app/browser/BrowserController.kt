@@ -1,12 +1,15 @@
 package com.varkula.app.browser
 
 import android.app.Application
+import com.varkula.app.R
+import com.varkula.app.i18n.AppLocale
 import com.varkula.app.model.newId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -18,18 +21,29 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Браузер на движке Firefox (GeckoView), общий для агента и пользователя.
  *
- * - Агент управляет страницей через команды (открыть, прочитать, нажать, ввести).
+ * - Вкладкой владеет либо агент, либо пользователь ([BrowserOwner]). Владелец меняется
+ *   только явными действиями: «Взять управление», «Передать агенту», открытие адреса вручную.
+ * - Агентские команды перед исполнением сверяют владельца и поколение управления
+ *   ([BrowserControl.authorizeAgentCommand]) в одном шаге с отправкой. После перехвата
+ *   ни одна команда из старой очереди не выполняется, даже если управление вернули.
+ * - Уже отправленная в страницу команда не отменяется: её результат возвращается честно
+ *   («сделано» или «результат неизвестен»), потому что действие уже началось.
  * - Связь со страницей идёт по нативному порту, который открывает content-скрипт
  *   расширения прямо в текущем документе; сообщения принимаются через
  *   [WebExtension.SessionController] этого сеанса (без browser.tabs).
- * - Перехват: пока [takeover] = true, команды агента ждут, а пользователь
- *   управляет страницей сам (касанием в самом окне браузера).
  */
 class BrowserController(private val app: Application) {
 
-    /** true — пользователь управляет сам, агент ждёт. */
-    val takeover = MutableStateFlow(false)
+    private val control = BrowserControl()
+
+    /** Владелец вкладки: агент или пользователь. */
+    val owner: StateFlow<BrowserOwner> = control.owner
+
     val currentUrl = MutableStateFlow("")
+
+    /** Строки для результатов, которые получает модель, — на языке интерфейса. */
+    private val l10n by lazy { AppLocale.localizedContext(app) }
+    private fun str(resId: Int): String = l10n.getString(resId)
 
     private val portFlow = MutableStateFlow<WebExtension.Port?>(null)
     private val pendingReplies = ConcurrentHashMap<String, CompletableDeferred<Map<String, Any?>>>()
@@ -37,6 +51,12 @@ class BrowserController(private val app: Application) {
     private var runtime: GeckoRuntime? = null
     private var session: GeckoSession? = null
     private var pageStop: CompletableDeferred<Unit>? = null
+
+    /** Пользователь берёт управление: агент больше не взаимодействует с вкладкой. */
+    fun takeControl() = control.takeByUser()
+
+    /** Пользователь явно возвращает управление агенту. */
+    fun giveControlToAgent() = control.giveToAgent()
 
     /** Создаёт движок и сеанс один раз, на главном потоке. */
     suspend fun ensureStarted(): GeckoSession = withContext(Dispatchers.Main) {
@@ -89,19 +109,42 @@ class BrowserController(private val app: Application) {
         else -> null
     }
 
-    /** Агент ждёт, пока пользователь не вернёт управление (не дольше 10 минут). */
-    private suspend fun waitForAgentTurn() {
-        if (!takeover.value) return
-        withTimeoutOrNull(TAKEOVER_LIMIT_MS) { takeover.first { !it } }
-            ?: error("Пользователь не вернул управление браузером за 10 минут")
-    }
-
+    /** Открывает страницу по команде агента. Проверка владельца — прямо перед загрузкой. */
     suspend fun open(url: String): String {
-        waitForAgentTurn()
+        val started = control.epoch()
+        if (!control.authorizeAgentCommand(started)) error(str(R.string.browser_denied_user))
         val s = ensureStarted()
         val stop = CompletableDeferred<Unit>()
-        pageStop = stop
-        withContext(Dispatchers.Main) { s.loadUri(url) }
+        val allowed = withContext(Dispatchers.Main) {
+            // Проверка владельца и запуск загрузки — одним шагом, чтобы перехват не проскочил между ними.
+            if (!control.authorizeAgentCommand(started)) {
+                false
+            } else {
+                pageStop?.complete(Unit)
+                pageStop = stop
+                s.loadUri(url)
+                true
+            }
+        }
+        if (!allowed) error(str(R.string.browser_denied_user))
+        withTimeoutOrNull(PAGE_LIMIT_MS) { stop.await() }
+        currentUrl.value = url
+        return "Открыто: $url"
+    }
+
+    /**
+     * Пользователь открывает адрес сам (кнопка «Открыть» на экране браузера).
+     * Это перехват управления: владелец становится пользователем, старые команды агента не выполняются.
+     */
+    suspend fun userOpen(url: String): String {
+        control.takeByUser()
+        val s = ensureStarted()
+        val stop = CompletableDeferred<Unit>()
+        withContext(Dispatchers.Main) {
+            pageStop?.complete(Unit)
+            pageStop = stop
+            s.loadUri(url)
+        }
         withTimeoutOrNull(PAGE_LIMIT_MS) { stop.await() }
         currentUrl.value = url
         return "Открыто: $url"
@@ -125,19 +168,35 @@ class BrowserController(private val app: Application) {
     }
 
     private suspend fun send(op: String, args: Map<String, Any?>): Map<String, Any?> {
-        waitForAgentTurn()
+        // Поколение управления запоминается при начале команды: если за время ожидания
+        // пользователь перехватил управление, команда из старой очереди уже не выполнится.
+        val started = control.epoch()
+        if (!control.authorizeAgentCommand(started)) error(str(R.string.browser_denied_user))
         ensureStarted()
         val p = withTimeoutOrNull(CONNECT_LIMIT_MS) { portFlow.filterNotNull().first() }
-            ?: error("Браузер не готов: откройте страницу командой browser_open и повторите")
+            ?: error(str(R.string.browser_not_ready))
         val id = newId()
         val reply = CompletableDeferred<Map<String, Any?>>()
         pendingReplies[id] = reply
         val payload = JSONObject(mapOf<String, Any?>("id" to id, "op" to op) + args)
-        withContext(Dispatchers.Main) { p.postMessage(payload) }
+        // Проверка владельца непосредственно перед исполнением — в одном шаге с отправкой.
+        val sent = withContext(Dispatchers.Main) {
+            if (!control.authorizeAgentCommand(started)) {
+                false
+            } else {
+                p.postMessage(payload)
+                true
+            }
+        }
+        if (!sent) {
+            pendingReplies.remove(id)
+            error(str(R.string.browser_denied_user))
+        }
         val result = withTimeoutOrNull(COMMAND_LIMIT_MS) { reply.await() }
         if (result == null) {
             pendingReplies.remove(id)
-            error("Страница не ответила")
+            // Команда уже ушла в страницу: она могла выполниться, а могла и нет.
+            error(str(R.string.browser_unknown_result))
         }
         if (result["ok"] != true) error(result["error"]?.toString() ?: "Ошибка браузера")
         return result
@@ -147,7 +206,6 @@ class BrowserController(private val app: Application) {
         const val BRIDGE_URL = "resource://android/assets/browser-bridge/"
         const val BRIDGE_ID = "varkula@varkula.app"
         const val NATIVE_APP = "varkula"
-        const val TAKEOVER_LIMIT_MS = 600_000L
         const val PAGE_LIMIT_MS = 30_000L
         const val CONNECT_LIMIT_MS = 15_000L
         const val COMMAND_LIMIT_MS = 20_000L

@@ -151,6 +151,15 @@
     <string name="browse_self">I control it myself</string>
     <string name="browser_agent_waits">Agent is waiting. Control the page by touch.</string>
     <string name="browser_agent_can">Agent can control the page.</string>
+    <string name="browser_owner_agent">Controlled by the agent</string>
+    <string name="browser_owner_user">You are in control</string>
+    <string name="browser_owner_user_hint">The agent does not interact with the page.</string>
+    <string name="browser_take_control">Take control</string>
+    <string name="browser_give_agent">Give to the agent</string>
+    <string name="open_browser">Open browser</string>
+    <string name="browser_denied_user">Not executed: the page is controlled by the user.</string>
+    <string name="browser_not_ready">Browser is not ready: open a page with browser_open and try again</string>
+    <string name="browser_unknown_result">Result unknown: the page did not respond. Check the page.</string>
 
     <!-- API providers -->
     <string name="provider_line">%1$s · %2$s</string>

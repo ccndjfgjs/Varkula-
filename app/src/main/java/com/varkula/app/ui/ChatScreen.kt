@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -109,7 +110,13 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
 
 @Composable
-fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -> Unit)? = null) {
+fun ChatScreen(
+    vm: AppViewModel,
+    state: AppState,
+    chatId: String?,
+    onMenu: (() -> Unit)? = null,
+    onOpenBrowser: () -> Unit = {},
+) {
     val ctx = LocalContext.current
     val shareOn by ScreenShare.active.collectAsState()
     val chat = state.chats.firstOrNull { it.id == chatId }
@@ -121,7 +128,12 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
     val notice by vm.notice.collectAsState()
     val speakingText by vm.speakingText.collectAsState()
 
-    var input by rememberSaveable { mutableStateOf("") }
+    // Черновик хранится в модели: уход в браузер и возврат в чат его не теряют.
+    val drafts by vm.drafts.collectAsState()
+    val draftKey = chatId ?: ""
+    val input = drafts[draftKey].orEmpty()
+    fun setInput(value: String) = vm.setDraft(draftKey, value)
+
     var modelDialog by rememberSaveable { mutableStateOf(false) }
     var uris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var attachMenu by remember { mutableStateOf(false) }
@@ -235,14 +247,14 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                     input = input,
                     skills = state.skills,
                     onCommand = { key ->
-                        input = ""
+                        setInput("")
                         when (key) {
                             "clear" -> vm.clearContext()
                             "new" -> vm.newChatInCurrentProject()
                             "memory" -> openChatMemory()
                         }
                     },
-                    onSkill = { name -> input = input.substringBeforeLast("@") + "@$name " },
+                    onSkill = { name -> setInput(input.substringBeforeLast("@") + "@$name ") },
                 )
                 Row(verticalAlignment = Alignment.Bottom) {
                     Box {
@@ -276,6 +288,14 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                                 onClick = {
                                     attachMenu = false
                                     pickDocs.launch(arrayOf("*/*"))
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.open_browser)) },
+                                leadingIcon = { Icon(Icons.Default.Public, contentDescription = null) },
+                                onClick = {
+                                    attachMenu = false
+                                    onOpenBrowser()
                                 },
                             )
                             DropdownMenuItem(
@@ -319,7 +339,7 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                     }
                     OutlinedTextField(
                         value = input,
-                        onValueChange = { input = it },
+                        onValueChange = { setInput(it) },
                         modifier = Modifier.weight(1f),
                         placeholder = { Text(stringResource(R.string.message_hint)) },
                         maxLines = 6,
@@ -334,7 +354,7 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                             enabled = input.isNotBlank() || uris.isNotEmpty(),
                             onClick = {
                                 vm.sendMessage(input, uris)
-                                input = ""
+                                setInput("")
                                 uris = emptyList()
                             },
                         ) {
