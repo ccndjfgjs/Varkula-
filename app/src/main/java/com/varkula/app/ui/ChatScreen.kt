@@ -44,6 +44,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandLess
@@ -112,6 +113,8 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
     val ctx = LocalContext.current
     val shareOn by ScreenShare.active.collectAsState()
     val chat = state.chats.firstOrNull { it.id == chatId }
+    val activeProvider = state.providers.firstOrNull { it.id == state.settings.activeProviderId }
+        ?: state.providers.firstOrNull()
     val busy by vm.busy.collectAsState()
     val pending by vm.pending.collectAsState()
     val voiceMode by vm.voiceMode.collectAsState()
@@ -339,6 +342,32 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                         }
                     }
                 }
+                // Нижняя панель у поля ввода: выбор модели и глубины рассуждения (4 уровня).
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AssistChip(
+                        onClick = { if (state.providers.isNotEmpty()) modelDialog = true },
+                        label = {
+                            Text(
+                                activeProvider?.let { "${it.name} · ${it.model}" } ?: stringResource(R.string.no_provider),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
+                    )
+                    ChoiceChip(
+                        label = stringResource(R.string.reasoning),
+                        value = state.settings.reasoning,
+                        options = ReasoningLevel.entries.map { it to stringResource(it.labelRes) },
+                    ) { lvl -> vm.updateSettings { it.copy(reasoning = lvl) } }
+                }
             }
         },
     ) { padding ->
@@ -349,24 +378,6 @@ fun ChatScreen(vm: AppViewModel, state: AppState, chatId: String?, onMenu: (() -
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val activeProvider = state.providers.firstOrNull { it.id == state.settings.activeProviderId }
-                    ?: state.providers.firstOrNull()
-                AssistChip(
-                    onClick = { if (state.providers.isNotEmpty()) modelDialog = true },
-                    label = {
-                        Text(
-                            activeProvider?.let { "${it.name} · ${it.model}" } ?: stringResource(R.string.no_provider),
-                            maxLines = 1,
-                        )
-                    },
-                )
-
-                ChoiceChip(
-                    label = stringResource(R.string.reasoning),
-                    value = state.settings.reasoning,
-                    options = ReasoningLevel.entries.map { it to stringResource(it.labelRes) },
-                ) { lvl -> vm.updateSettings { it.copy(reasoning = lvl) } }
-
                 ChoiceChip(
                     label = stringResource(R.string.mode),
                     value = state.settings.autonomy,
@@ -455,6 +466,7 @@ private fun <T> ChoiceChip(label: String, value: T, options: List<Pair<T, String
         AssistChip(
             onClick = { open = true },
             label = { Text("$label: ${options.first { it.first == value }.second}") },
+            trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (v, text) ->
