@@ -496,7 +496,7 @@ private fun AnswerMessage(
         if (m.isError) {
             Text(m.text, color = MaterialTheme.colorScheme.error)
         } else if (m.text.isNotBlank()) {
-            Text(m.text)
+            MarkdownText(m.text)
         }
         if (!m.errorText.isNullOrBlank()) {
             Text(
