@@ -16,87 +16,258 @@ import org.json.JSONObject
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.WebExtension
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Браузер на движке Firefox (GeckoView), общий для агента и пользователя.
  *
- * - Вкладкой владеет либо агент, либо пользователь ([BrowserOwner]). Владелец меняется
- *   только явными действиями: «Взять управление», «Передать агенту», открытие адреса вручную.
- * - Агентские команды перед исполнением сверяют владельца и поколение управления
- *   ([BrowserControl.authorizeAgentCommand]) в одном шаге с отправкой. После перехвата
- *   ни одна команда из старой очереди не выполняется, даже если управление вернули.
- * - Уже отправленная в страницу команда не отменяется: её результат возвращается честно
- *   («сделано» или «результат неизвестен»), потому что действие уже началось.
- * - Связь со страницей идёт по нативному порту, который открывает content-скрипт
- *   расширения прямо в текущем документе; сообщения принимаются через
- *   [WebExtension.SessionController] этого сеанса (без browser.tabs).
+ * Теперь это менеджер вкладок: у каждой вкладки своя [GeckoSession], свой владелец
+ * ([BrowserControl], `AGENT`/`USER`) и свой мост content-скрипта (порт, очередь ответов).
+ *
+ * - Владелец вкладки меняется ТОЛЬКО явными действиями: кнопка «Взять управление»,
+ *   «Передать агенту», кнопки доступа на карточках, «Всё агенту» / «Всё мне».
+ *   Ручные действия пользователя (ввод адреса, тапы, назад/вперёд) владельца НЕ меняют.
+ * - Агент видит и трогает только вкладки с владельцем [BrowserOwner.AGENT].
+ * - Агентские команды перед исполнением сверяют владельца и поколение вкладки
+ *   ([BrowserControl.authorizeAgentCommand]) в одном шаге с отправкой.
+ * - Вкладки и их владельцы сохраняются в `browser_tabs.json` в папке приложения
+ *   и восстанавливаются при следующем запуске.
  */
 class BrowserController(private val app: Application) {
 
-    private val control = BrowserControl()
+    /** Одна вкладка: сессия, владелец, состояние и её собственный мост. */
+    private class Tab(
+        val id: String,
+        val control: BrowserControl,
+        val session: GeckoSession,
+        var url: String,
+        var title: String,
+        var canGoBack: Boolean = false,
+        var canGoForward: Boolean = false,
+        var loading: Boolean = false,
+        val portFlow: MutableStateFlow<WebExtension.Port?>,
+        val pendingReplies: MutableMap<String, CompletableDeferred<Map<String, Any?>>>,
+        var pageStop: CompletableDeferred<Unit>?,
+    ) {
+        fun info(): BrowserTabInfo = BrowserTabInfo(
+            id = id,
+            title = title,
+            url = url,
+            owner = if (control.isAgent) BrowserOwnerStr.AGENT else BrowserOwnerStr.USER,
+            canGoBack = canGoBack,
+            canGoForward = canGoForward,
+            loading = loading,
+        )
+    }
 
-    /** Владелец вкладки: агент или пользователь. */
-    val owner: StateFlow<BrowserOwner> = control.owner
+    private val _tabs = MutableStateFlow<List<Tab>>(emptyList())
+    private val _activeTabId = MutableStateFlow<String?>(null)
+    private val _newTabsToAgent = MutableStateFlow(false)
 
-    val currentUrl = MutableStateFlow("")
+    /** Список вкладок (для UI). */
+    val tabs: StateFlow<List<BrowserTabInfo>> get() = _selected
+
+    private val _selected = MutableStateFlow<List<BrowserTabInfo>>(emptyList())
+
+    /** Id активной вкладки. */
+    val activeTabId: StateFlow<String?> = _activeTabId
+
+    /** Новые вкладки, созданные пользователем, сразу отдаются агенту. */
+    val newTabsToAgent: StateFlow<Boolean> = _newTabsToAgent
+
+    // ── Совместимые с прежним UI состояния (активная вкладка) ─────────────
+    private val _ownerCompat = MutableStateFlow(BrowserOwner.AGENT)
+    private val _currentUrlCompat = MutableStateFlow("")
+    /** Владелец активной вкладки (для старого BrowserScreen). */
+    val owner: StateFlow<BrowserOwner> = _ownerCompat
+    /** Адрес активной вкладки (для старого BrowserScreen). */
+    val currentUrl: StateFlow<String> = _currentUrlCompat
 
     /** Строки для результатов, которые получает модель, — на языке интерфейса. */
     private val l10n by lazy { AppLocale.localizedContext(app) }
     private fun str(resId: Int): String = l10n.getString(resId)
 
-    private val portFlow = MutableStateFlow<WebExtension.Port?>(null)
-    private val pendingReplies = ConcurrentHashMap<String, CompletableDeferred<Map<String, Any?>>>()
-
     private var runtime: GeckoRuntime? = null
-    private var session: GeckoSession? = null
-    private var pageStop: CompletableDeferred<Unit>? = null
+    private var bridge: WebExtension? = null
+    private var bridgeRequested = false
+    private var started = false
+    private var tabsFileLoaded = false
 
-    /** Пользователь берёт управление: агент больше не взаимодействует с вкладкой. */
-    fun takeControl() = control.takeByUser()
+    // ── Публичные состояния и утилиты UI ───────────────────────────────────
 
-    /** Пользователь явно возвращает управление агенту. */
-    fun giveControlToAgent() = control.giveToAgent()
+    private fun currentTab(): Tab? = _tabs.value.firstOrNull { it.id == _activeTabId.value }
 
-    /** Создаёт движок и сеанс один раз, на главном потоке. */
-    suspend fun ensureStarted(): GeckoSession = withContext(Dispatchers.Main) {
-        session ?: start().also { session = it }
+    /** Пользователь берёт управление активной вкладкой: агент её больше не трогает. */
+    fun takeControl() {
+        currentTab()?.let { t ->
+            t.control.takeByUser()
+            syncOnTabChanged(t)
+            saveTabs()
+        }
     }
 
-    private fun start(): GeckoSession {
+    /** Пользователь явно возвращает активную вкладку агенту. */
+    fun giveControlToAgent() {
+        currentTab()?.let { t ->
+            t.control.giveToAgent()
+            syncOnTabChanged(t)
+            saveTabs()
+        }
+    }
+
+    /** Переключить доступ конкретной вкладки (кнопка на карточке). */
+    fun toggleAccess(id: String) {
+        val t = _tabs.value.firstOrNull { it.id == id } ?: return
+        if (t.control.isAgent) t.control.takeByUser() else t.control.giveToAgent()
+        syncOnTabChanged(t)
+        saveTabs()
+    }
+
+    /** Все вкладки — агенту. */
+    fun allToAgent() {
+        _tabs.value.forEach { it.control.giveToAgent(); syncOnTabChanged(it) }
+        saveTabs()
+    }
+
+    /** Все вкладки — пользователю (поколение растёт у каждой). */
+    fun allToUser() {
+        _tabs.value.forEach { it.control.takeByUser(); syncOnTabChanged(it) }
+        saveTabs()
+    }
+
+    /** Новые вкладки, созданные пользователем, отдавать агенту. */
+    fun setNewTabsToAgent(on: Boolean) {
+        _newTabsToAgent.value = on
+        saveTabs()
+    }
+
+    /** Обновить совместимые состояния и публичный список после изменения вкладки. */
+    private fun syncOnTabChanged(t: Tab?) {
+        _selected.value = _tabs.value.map { it.info() }
+        val active = t ?: currentTab()
+        _ownerCompat.value = active?.control?.owner?.value ?: BrowserOwner.AGENT
+        _currentUrlCompat.value = active?.url.orEmpty()
+    }
+
+    private fun syncAll() {
+        _selected.value = _tabs.value.map { it.info() }
+        val active = currentTab()
+        _ownerCompat.value = active?.control?.owner?.value ?: BrowserOwner.AGENT
+        _currentUrlCompat.value = active?.url.orEmpty()
+    }
+
+    // ── Запуск и восстановление ───────────────────────────────────────────
+
+    /**
+     * Создаёт движок и сессии один раз, на главном потоке.
+     * Возвращает сессию активной вкладки (совместимость со старым BrowserScreen).
+     */
+    suspend fun ensureStarted(): GeckoSession = withContext(Dispatchers.Main) {
+        if (!started) {
+            started = true
+            ensureBuiltInBridge()
+            if (!tabsFileLoaded) restoreTabs()
+        }
+        val existing = currentTab()
+        if (existing != null) return@withContext existing.session
+        // Нет активной — создать первую вкладку
+        val tab = createTab(ownerForNewTab(), about = "about:blank")
+        _tabs.value = _tabs.value + tab
+        _activeTabId.value = tab.id
+        syncAll()
+        saveTabs()
+        tab.session
+    }
+
+    private fun ensureBuiltInBridge() {
+        if (bridgeRequested) return
+        bridgeRequested = true
         val rt = GeckoRuntime.getDefault(app)
         runtime = rt
-        val s = GeckoSession()
-        s.progressDelegate = object : GeckoSession.ProgressDelegate {
-            override fun onPageStop(session: GeckoSession, success: Boolean) {
-                pageStop?.complete(Unit)
-            }
-        }
-        // Мост на уровне сессии: content-скрипт открывает порт через
-        // connectNative, сообщения приходят в onConnect. Старый путь через
-        // background.js + browser.tabs.query не работал: для сессий, созданных
-        // приложением, WebExtension API вкладок ничего не находит.
         rt.webExtensionController
             .ensureBuiltIn(BRIDGE_URL, BRIDGE_ID)
             .accept { ext ->
-                ext?.let { s.webExtensionController.setMessageDelegate(it, bridgeDelegate(), NATIVE_APP) }
+                if (ext != null) {
+                    bridge = ext
+                    // Привязываем мост ко всем уже созданным сессиям
+                    _tabs.value.forEach { t -> attachBridge(t.session, ext) }
+                }
             }
-        s.open(rt)
-        return s
     }
 
-    private fun bridgeDelegate() = object : WebExtension.MessageDelegate {
+    private fun createTab(owner: String, about: String, restoreUrl: String? = null): Tab {
+        val control = BrowserControl()
+        if (owner == BrowserOwnerStr.USER) control.takeByUser()
+        val s = GeckoSession()
+        s.progressDelegate = object : GeckoSession.ProgressDelegate {
+            override fun onPageStop(session: GeckoSession, success: Boolean) {
+                findTab(session)?.let { it.pageStop?.complete(Unit) }
+            }
+        }
+        s.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onTitleChange(session: GeckoSession, title: String?) {
+                findTab(session)?.let { it.title = title.orEmpty(); syncForSession(session); saveTabs() }
+            }
+        }
+        s.navigationDelegate = object : GeckoSession.NavigationDelegate {
+            override fun onLocationChange(
+                session: GeckoSession,
+                url: String?,
+                perms: List<GeckoSession.PermissionDelegate.ContentPermission>,
+                hasUserGesture: Boolean,
+            ) {
+                if (url != null && url != "about:blank") {
+                    findTab(session)?.let { it.url = url; syncForSession(session); saveTabs() }
+                }
+            }
+            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
+                findTab(session)?.let { it.canGoBack = canGoBack; syncForSession(session) }
+            }
+            override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) {
+                findTab(session)?.let { it.canGoForward = canGoForward; syncForSession(session) }
+            }
+        }
+        val tab = Tab(
+            id = newId(),
+            control = control,
+            session = s,
+            url = restoreUrl ?: about,
+            title = "",
+            portFlow = MutableStateFlow(null),
+            pendingReplies = ConcurrentHashMap(),
+            pageStop = null,
+        )
+        s.open(runtime!!)
+        bridge?.let { attachBridge(s, it) }
+        s.loadUri(restoreUrl ?: about)
+        return tab
+    }
+
+    private fun findTab(session: GeckoSession): Tab? = _tabs.value.firstOrNull { it.session === session }
+
+    private fun syncForSession(session: GeckoSession) {
+        val t = findTab(session) ?: return
+        syncOnTabChanged(t)
+    }
+
+    private fun attachBridge(session: GeckoSession, ext: WebExtension) {
+        session.webExtensionController.setMessageDelegate(ext, sessionBridgeDelegate(session), NATIVE_APP)
+    }
+
+    private fun sessionBridgeDelegate(session: GeckoSession) = object : WebExtension.MessageDelegate {
         override fun onConnect(port: WebExtension.Port) {
-            portFlow.value = port
+            val tab = findTab(session) ?: return
+            tab.portFlow.value = port
             port.setDelegate(object : WebExtension.PortDelegate {
                 override fun onPortMessage(message: Any, source: WebExtension.Port) {
                     val map = toMap(message) ?: return
                     val id = map["id"] as? String ?: return
-                    pendingReplies.remove(id)?.complete(map)
+                    tab.pendingReplies.remove(id)?.complete(map)
                 }
 
                 override fun onDisconnect(source: WebExtension.Port) {
-                    if (portFlow.value === source) portFlow.value = null
+                    if (tab.portFlow.value === source) tab.portFlow.value = null
                 }
             })
         }
@@ -109,79 +280,223 @@ class BrowserController(private val app: Application) {
         else -> null
     }
 
-    /** Открывает страницу по команде агента. Проверка владельца — прямо перед загрузкой. */
-    suspend fun open(url: String): String {
-        val started = control.epoch()
-        if (!control.authorizeAgentCommand(started)) error(str(R.string.browser_denied_user))
-        val s = ensureStarted()
-        val stop = CompletableDeferred<Unit>()
-        val allowed = withContext(Dispatchers.Main) {
-            // Проверка владельца и запуск загрузки — одним шагом, чтобы перехват не проскочил между ними.
-            if (!control.authorizeAgentCommand(started)) {
-                false
-            } else {
-                pageStop?.complete(Unit)
-                pageStop = stop
-                s.loadUri(url)
-                true
+    private fun ownerForNewTab(): String =
+        if (_newTabsToAgent.value) BrowserOwnerStr.AGENT else BrowserOwnerStr.USER
+
+    // ── Операции пользователя ─────────────────────────────────────────────
+
+    /** Пользователь создаёт новую вкладку. Владельца НЕ меняет ни у кого. */
+    suspend fun userNewTab(): String = withContext(Dispatchers.Main) {
+        ensureStarted()
+        val tab = createTab(ownerForNewTab(), about = "about:blank")
+        _tabs.value = _tabs.value + tab
+        _activeTabId.value = tab.id
+        syncAll()
+        saveTabs()
+        tab.id
+    }
+
+    /** Пользователь выбирает вкладку (переключение владельца не меняет). */
+    suspend fun selectTab(id: String) = withContext(Dispatchers.Main) {
+        ensureStarted()
+        if (_tabs.value.none { it.id == id }) return@withContext
+        _activeTabId.value = id
+        syncAll()
+    }
+
+    /** Пользователь закрывает вкладку. */
+    suspend fun userCloseTab(id: String) = withContext(Dispatchers.Main) {
+        ensureStarted()
+        val list = _tabs.value
+        val tab = list.firstOrNull { it.id == id } ?: return@withContext
+        val wasActive = _activeTabId.value == id
+        val rest = list.filterNot { it.id == id }
+        tab.session.close()
+        if (rest.isEmpty()) {
+            // Закрыли последнюю — новая пустая
+            val fresh = createTab(ownerForNewTab(), about = "about:blank")
+            _tabs.value = listOf(fresh)
+            _activeTabId.value = fresh.id
+        } else {
+            _tabs.value = rest
+            if (wasActive) {
+                // активная закрыта: соседняя (сначала правее, иначе левее)
+                val idx = list.indexOfFirst { it.id == id }
+                val next = if (idx + 1 < list.size) list[idx + 1] else list[idx - 1]
+                _activeTabId.value = next.id
             }
         }
-        if (!allowed) error(str(R.string.browser_denied_user))
-        withTimeoutOrNull(PAGE_LIMIT_MS) { stop.await() }
-        currentUrl.value = url
-        return "Открыто: $url"
+        syncAll()
+        saveTabs()
     }
 
-    /**
-     * Пользователь открывает адрес сам (кнопка «Открыть» на экране браузера).
-     * Это перехват управления: владелец становится пользователем, старые команды агента не выполняются.
-     */
+    /** Пользователь открывает адрес в активной вкладке. Владельца НЕ меняет. */
     suspend fun userOpen(url: String): String {
-        control.takeByUser()
-        val s = ensureStarted()
+        withContext(Dispatchers.Main) { ensureStarted() }
+        val tab = currentTab() ?: error(str(R.string.browser_not_ready))
         val stop = CompletableDeferred<Unit>()
         withContext(Dispatchers.Main) {
-            pageStop?.complete(Unit)
-            pageStop = stop
-            s.loadUri(url)
+            tab.pageStop?.complete(Unit)
+            tab.pageStop = stop
+            tab.session.loadUri(url)
         }
         withTimeoutOrNull(PAGE_LIMIT_MS) { stop.await() }
-        currentUrl.value = url
+        tab.url = url
+        syncForSession(tab.session)
+        saveTabs()
         return "Открыто: $url"
     }
 
-    suspend fun read(): String {
-        val r = send("read", emptyMap())
+    /** Пользователь: назад по истории активной вкладки. */
+    suspend fun userGoBack() = withContext(Dispatchers.Main) {
+        currentTab()?.session?.goBack()
+    }
+
+    /** Пользователь: вперёд по истории активной вкладки. */
+    suspend fun userGoForward() = withContext(Dispatchers.Main) {
+        currentTab()?.session?.goForward()
+    }
+
+    // ── Операции агента ───────────────────────────────────────────────────
+
+    private fun agentTab(tabId: String?): Tab {
+        val t = if (tabId != null) {
+            _tabs.value.firstOrNull { it.id == tabId }
+                ?: error(str(R.string.browser_tab_not_found))
+        } else {
+            currentTab() ?: error(str(R.string.browser_not_ready))
+        }
+        if (!t.control.isAgent) error(str(R.string.browser_tab_denied))
+        return t
+    }
+
+    /** Агентские вкладки для команд со старой сигнатурой (без tab): активная. */
+    private fun requireAgentActive(): Tab = agentTab(null)
+
+    suspend fun open(url: String): String {
+        val tab = requireAgentActive()
+        return agentOpenIn(tab, url)
+    }
+
+    suspend fun read(): String = read(tab = null)
+
+    suspend fun read(tab: String?): String {
+        val t = agentTab(tab)
+        val r = send(t, "read", emptyMap())
         val url = r["url"]?.toString().orEmpty()
-        currentUrl.value = url
+        t.url = url
+        syncForSession(t.session)
+        saveTabs()
         return "Заголовок: ${r["title"]}\nАдрес: $url\n\n${r["text"]}"
     }
 
-    suspend fun click(selector: String): String {
-        val r = send("click", mapOf("selector" to selector))
+    suspend fun click(selector: String): String = click(selector, null)
+
+    suspend fun click(selector: String, tab: String?): String {
+        val t = agentTab(tab)
+        val r = send(t, "click", mapOf("selector" to selector))
         return r["data"]?.toString() ?: "Нажато"
     }
 
-    suspend fun type(selector: String, text: String): String {
-        val r = send("type", mapOf("selector" to selector, "text" to text))
+    suspend fun type(selector: String, text: String): String = type(selector, text, null)
+
+    suspend fun type(selector: String, text: String, tab: String?): String {
+        val t = agentTab(tab)
+        val r = send(t, "type", mapOf("selector" to selector, "text" to text))
         return r["data"]?.toString() ?: "Введено"
     }
 
-    private suspend fun send(op: String, args: Map<String, Any?>): Map<String, Any?> {
-        // Поколение управления запоминается при начале команды: если за время ожидания
-        // пользователь перехватил управление, команда из старой очереди уже не выполнится.
-        val started = control.epoch()
-        if (!control.authorizeAgentCommand(started)) error(str(R.string.browser_denied_user))
+    private suspend fun agentOpenIn(tab: Tab, url: String): String {
+        val stop = CompletableDeferred<Unit>()
+        withContext(Dispatchers.Main) {
+            tab.pageStop?.complete(Unit)
+            tab.pageStop = stop
+            tab.session.loadUri(url)
+        }
+        withTimeoutOrNull(PAGE_LIMIT_MS) { stop.await() }
+        tab.url = url
+        syncForSession(tab.session)
+        saveTabs()
+        return "Открыто: $url"
+    }
+
+    /** Открыть URL вкладкой агента: с `newTab=true` или когда активная — пользовательская. */
+    suspend fun agentOpen(url: String, newTab: Boolean = false, tabId: String? = null): String {
+        if (!newTab && tabId == null) {
+            val active = currentTab()
+            if (active != null && active.control.isAgent) {
+                return agentOpenIn(active, url)
+            }
+        }
+        return agentNewTab(url)
+    }
+
+    /** Агент открывает новую вкладку (всегда агентская), становится активной. */
+    suspend fun agentNewTab(url: String? = null): String = withContext(Dispatchers.Main) {
         ensureStarted()
-        val p = withTimeoutOrNull(CONNECT_LIMIT_MS) { portFlow.filterNotNull().first() }
+        val target = url ?: "about:blank"
+        val tab = createTab(BrowserOwnerStr.AGENT, about = target)
+        _tabs.value = _tabs.value + tab
+        _activeTabId.value = tab.id
+        syncAll()
+        saveTabs()
+        val result = agentOpenIn(tab, target)
+        tab.id to result
+    }.let { (_, result) -> result }
+
+    /** Агент переключает вкладку (только доступную агенту). */
+    suspend fun agentSwitchTab(id: String): String = withContext(Dispatchers.Main) {
+        ensureStarted()
+        val t = _tabs.value.firstOrNull { it.id == id } ?: error(str(R.string.browser_tab_not_found))
+        if (!t.control.isAgent) error(str(R.string.browser_tab_denied))
+        _activeTabId.value = id
+        syncAll()
+        "Вкладка выбрана"
+    }
+
+    /** Агент закрывает вкладку (только агентскую). */
+    suspend fun agentCloseTab(id: String): String = withContext(Dispatchers.Main) {
+        ensureStarted()
+        val t = _tabs.value.firstOrNull { it.id == id } ?: error(str(R.string.browser_tab_not_found))
+        if (!t.control.isAgent) error(str(R.string.browser_tab_denied))
+        userCloseTab(id)
+        "Вкладка закрыта"
+    }
+
+    /** Агент: список доступных вкладок. */
+    suspend fun agentTabs(): String {
+        val list = _tabs.value.filter { it.control.isAgent }
+        if (list.isEmpty()) return str(R.string.browser_tab_no_agent)
+        return list.joinToString("\n") { t ->
+            val mark = if (t.id == _activeTabId.value) "• " else ""
+            "$mark${t.id} — ${t.title.ifEmpty { t.url }}" + (if (t.id == _activeTabId.value) " (активная)" else "")
+        }
+    }
+
+    /** Агент: назад/вперёд в указанной вкладке. */
+    suspend fun agentBack(tabId: String? = null): String {
+        val t = agentTab(tabId)
+        withContext(Dispatchers.Main) { t.session.goBack() }
+        return "Назад"
+    }
+
+    suspend fun agentForward(tabId: String? = null): String {
+        val t = agentTab(tabId)
+        withContext(Dispatchers.Main) { t.session.goForward() }
+        return "Вперёд"
+    }
+
+    private suspend fun send(tab: Tab, op: String, args: Map<String, Any?>): Map<String, Any?> {
+        val started = tab.control.epoch()
+        if (!tab.control.authorizeAgentCommand(started)) error(str(R.string.browser_denied_user))
+        val p = withTimeoutOrNull(CONNECT_LIMIT_MS) { tab.portFlow.filterNotNull().first() }
             ?: error(str(R.string.browser_not_ready))
         val id = newId()
         val reply = CompletableDeferred<Map<String, Any?>>()
-        pendingReplies[id] = reply
+        tab.pendingReplies[id] = reply
         val payload = JSONObject(mapOf<String, Any?>("id" to id, "op" to op) + args)
-        // Проверка владельца непосредственно перед исполнением — в одном шаге с отправкой.
         val sent = withContext(Dispatchers.Main) {
-            if (!control.authorizeAgentCommand(started)) {
+            if (!tab.control.authorizeAgentCommand(started)) {
                 false
             } else {
                 p.postMessage(payload)
@@ -189,17 +504,51 @@ class BrowserController(private val app: Application) {
             }
         }
         if (!sent) {
-            pendingReplies.remove(id)
+            tab.pendingReplies.remove(id)
             error(str(R.string.browser_denied_user))
         }
         val result = withTimeoutOrNull(COMMAND_LIMIT_MS) { reply.await() }
         if (result == null) {
-            pendingReplies.remove(id)
-            // Команда уже ушла в страницу: она могла выполниться, а могла и нет.
+            tab.pendingReplies.remove(id)
             error(str(R.string.browser_unknown_result))
         }
         if (result["ok"] != true) error(result["error"]?.toString() ?: "Ошибка браузера")
         return result
+    }
+
+    // ── Хранение вкладок ──────────────────────────────────────────────────
+
+    private fun tabsFile(): File = File(app.filesDir, "browser_tabs.json")
+
+    private fun saveTabs() {
+        val list = _tabs.value
+        val activeIndex = _tabs.value.indexOfFirst { it.id == _activeTabId.value }.takeIf { it >= 0 } ?: 0
+        val json = encodeTabsFile(list.map { it.info() }, activeIndex, _newTabsToAgent.value)
+        runCatching { tabsFile().writeText(json, Charsets.UTF_8) }
+    }
+
+    private fun restoreTabs() {
+        tabsFileLoaded = true
+        runCatching { tabsFile().readText(Charsets.UTF_8) }
+            .getOrNull()
+            ?.let { decodeTabsFile(it) }
+            ?.let { (infos, idx, newToAgent) ->
+                if (infos.isEmpty()) return
+                _newTabsToAgent.value = newToAgent
+                val created = infos.map { info ->
+                    createTab(info.owner, about = info.url, restoreUrl = info.url)
+                }
+                _tabs.value = created
+                val active = created.getOrNull(idx) ?: created.firstOrNull()
+                if (active != null) _activeTabId.value = active.id
+                syncAll()
+                return
+            }
+        // Нет файла или битый — одна пустая вкладка для агента (как раньше)
+        val first = createTab(BrowserOwnerStr.AGENT, about = "about:blank")
+        _tabs.value = listOf(first)
+        _activeTabId.value = first.id
+        syncAll()
     }
 
     private companion object {

@@ -160,6 +160,9 @@
     <string name="browser_denied_user">Nicht ausgeführt: Die Seite wird vom Benutzer gesteuert.</string>
     <string name="browser_not_ready">Browser ist nicht bereit: Öffnen Sie eine Seite mit browser_open und versuchen Sie es erneut</string>
     <string name="browser_unknown_result">Ergebnis unbekannt: Die Seite hat nicht geantwortet. Prüfen Sie die Seite.</string>
+    <string name="browser_tab_not_found">Register nicht gefunden</string>
+    <string name="browser_tab_denied">Nicht ausgeführt: dieser Tab gehört nur Ihnen</string>
+    <string name="browser_tab_no_agent">Keine Register für den Agenten verfügbar</string>
 
     <!-- API-Anbieter -->
     <string name="provider_line">%1$s · %2$s</string>

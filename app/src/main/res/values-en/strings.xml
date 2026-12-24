@@ -160,6 +160,9 @@
     <string name="browser_denied_user">Not executed: the page is controlled by the user.</string>
     <string name="browser_not_ready">Browser is not ready: open a page with browser_open and try again</string>
     <string name="browser_unknown_result">Result unknown: the page did not respond. Check the page.</string>
+    <string name="browser_tab_not_found">Tab not found</string>
+    <string name="browser_tab_denied">Not done: this tab is yours only</string>
+    <string name="browser_tab_no_agent">No tabs available to the agent</string>
 
     <!-- API providers -->
     <string name="provider_line">%1$s · %2$s</string>

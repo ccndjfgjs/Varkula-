@@ -160,6 +160,9 @@
     <string name="browser_denied_user">Не выполнено: страницей управляет пользователь.</string>
     <string name="browser_not_ready">Браузер не готов: откройте страницу командой browser_open и повторите</string>
     <string name="browser_unknown_result">Результат неизвестен: страница не ответила. Проверьте страницу.</string>
+    <string name="browser_tab_not_found">Вкладка не найдена</string>
+    <string name="browser_tab_denied">Не выполнено: эта вкладка только ваша</string>
+    <string name="browser_tab_no_agent">Нет вкладок, доступных агенту</string>
 
     <!-- Провайдеры API -->
     <string name="provider_line">%1$s · %2$s</string>
