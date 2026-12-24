@@ -439,4 +439,7 @@
     <string name="browser_menu_add_bookmark">Zu Lesezeichen hinzufügen</string>
     <string name="browser_menu_bookmarks">Lesezeichen</string>
     <string name="browser_menu_extensions">Erweiterungen</string>
+    <string name="autonomy_short_ask_all">Immer</string>
+    <string name="autonomy_short_ask_risky">Für Riskante</string>
+    <string name="autonomy_short_auto">Auto</string>
 </resources>

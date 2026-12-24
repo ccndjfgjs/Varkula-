@@ -362,35 +362,32 @@ fun ChatScreen(
                         }
                     }
                 }
-                // Нижняя панель у поля ввода: модель, глубина рассуждения и режим автономии.
+                // Нижняя панель у поля ввода: три колонки — модель, рассуждение, режим.
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AssistChip(
-                        onClick = { if (state.providers.isNotEmpty()) modelDialog = true },
-                        label = {
-                            Text(
-                                activeProvider?.let { "${it.name} · ${it.model}" } ?: stringResource(R.string.no_provider),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
+                    PanelCell(
+                        label = stringResource(R.string.model_label),
+                        value = activeProvider?.let { "${it.name} · ${it.model}" }
+                            ?: stringResource(R.string.no_provider),
+                        modifier = Modifier.weight(1.3f),
+                        onClick = if (state.providers.isNotEmpty()) ({ modelDialog = true }) else null,
                     )
-                    ChoiceChip(
+                    ChoiceCell(
                         label = stringResource(R.string.reasoning),
-                        value = state.settings.reasoning,
+                        display = stringResource(state.settings.reasoning.labelRes),
+                        selected = state.settings.reasoning,
                         options = ReasoningLevel.entries.map { it to stringResource(it.labelRes) },
+                        modifier = Modifier.weight(1f),
                     ) { lvl -> vm.updateSettings { it.copy(reasoning = lvl) } }
-                    ChoiceChip(
+                    ChoiceCell(
                         label = stringResource(R.string.mode),
-                        value = state.settings.autonomy,
+                        display = autonomyShortLabel(state.settings.autonomy),
+                        selected = state.settings.autonomy,
                         options = AutonomyMode.entries.map { it to stringResource(it.labelRes) },
+                        modifier = Modifier.weight(1.2f),
                     ) { mode -> vm.updateSettings { it.copy(autonomy = mode) } }
                 }
             }
@@ -478,20 +475,63 @@ fun ChatScreen(
     }
 }
 
+/** Ячейка нижней панели: мелкая подпись сверху, значение со стрелкой снизу. */
 @Composable
-private fun <T> ChoiceChip(label: String, value: T, options: List<Pair<T, String>>, onSelect: (T) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        AssistChip(
-            onClick = { open = true },
-            label = { Text("$label: ${options.first { it.first == value }.second}") },
-            trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
+private fun PanelCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)?,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                value,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                Icons.Default.ArrowDropDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Ячейка с выбором из списка: подпись сверху, значение и меню по нажатию. */
+@Composable
+private fun <T> ChoiceCell(
+    label: String,
+    display: String,
+    selected: T,
+    options: List<Pair<T, String>>,
+    modifier: Modifier = Modifier,
+    onSelect: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        PanelCell(label, display, Modifier.fillMaxWidth(), onClick = { open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (v, text) ->
                 DropdownMenuItem(
                     text = { Text(text) },
-                    leadingIcon = { if (v == value) Icon(Icons.Default.Check, contentDescription = null) },
+                    leadingIcon = { if (v == selected) Icon(Icons.Default.Check, contentDescription = null) },
                     onClick = {
                         onSelect(v)
                         open = false
@@ -501,6 +541,16 @@ private fun <T> ChoiceChip(label: String, value: T, options: List<Pair<T, String
         }
     }
 }
+
+/** Короткое значение режима автономии для нижней панели (в меню — полные названия). */
+@Composable
+private fun autonomyShortLabel(mode: AutonomyMode): String = stringResource(
+    when (mode) {
+        AutonomyMode.ASK_ALL -> R.string.autonomy_short_ask_all
+        AutonomyMode.ASK_RISKY -> R.string.autonomy_short_ask_risky
+        AutonomyMode.AUTO -> R.string.autonomy_short_auto
+    }
+)
 
 @Composable
 private fun UserMessage(m: ChatMessage) {
