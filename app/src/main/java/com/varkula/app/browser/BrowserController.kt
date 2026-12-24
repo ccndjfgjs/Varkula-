@@ -94,6 +94,10 @@ class BrowserController(private val app: Application) {
     private var started = false
     private var tabsFileLoaded = false
 
+    // ── Закладки ───────────────────────────────────────────────────────────
+    private var bookmarks: List<Bookmark> = emptyList()
+    private var bookmarksLoaded = false
+
     // ── Публичные состояния и утилиты UI ───────────────────────────────────
 
     private fun currentTab(): Tab? = _tabs.value.firstOrNull { it.id == _activeTabId.value }
@@ -168,6 +172,7 @@ class BrowserController(private val app: Application) {
             started = true
             ensureBuiltInBridge()
             if (!tabsFileLoaded) restoreTabs()
+            if (!bookmarksLoaded) loadBookmarks()
         }
         val existing = currentTab()
         if (existing != null) return@withContext existing.session
@@ -357,6 +362,34 @@ class BrowserController(private val app: Application) {
         currentTab()?.session?.goForward()
     }
 
+    // ── Закладки пользователя ─────────────────────────────────────────────
+
+    /** Закладка текущей страницы активной вкладки. */
+    suspend fun userAddBookmarkCurrent(): String {
+        val tab = currentTab() ?: return str(R.string.browser_not_ready)
+        if (tab.url.isBlank() || tab.url == "about:blank") return str(R.string.browser_bookmark_bad_url)
+        return addBookmark(tab.url, tab.title)
+    }
+
+    private fun addBookmark(url: String, title: String): String {
+        if (url.isBlank() || url == "about:blank") return str(R.string.browser_bookmark_bad_url)
+        if (bookmarks.any { it.url == url }) return str(R.string.browser_bookmark_already)
+        bookmarks = bookmarks + Bookmark(newId(), title, url)
+        saveBookmarks()
+        return str(R.string.browser_bookmark_added)
+    }
+
+    /** Удалить закладку по id. */
+    fun userRemoveBookmark(id: String): String {
+        val was = bookmarks.any { it.id == id }
+        bookmarks = bookmarks.filterNot { it.id == id }
+        if (was) saveBookmarks()
+        return if (was) str(R.string.browser_bookmark_removed) else str(R.string.browser_bookmark_not_found)
+    }
+
+    /** Список закладок. */
+    fun userBookmarks(): List<Bookmark> = bookmarks
+
     // ── Операции агента ───────────────────────────────────────────────────
 
     private fun agentTab(tabId: String?): Tab {
@@ -519,6 +552,19 @@ class BrowserController(private val app: Application) {
     // ── Хранение вкладок ──────────────────────────────────────────────────
 
     private fun tabsFile(): File = File(app.filesDir, "browser_tabs.json")
+
+    private fun bookmarksFile(): File = File(app.filesDir, "browser_bookmarks.json")
+
+    private fun loadBookmarks() {
+        bookmarksLoaded = true
+        bookmarks = runCatching { bookmarksFile().readText(Charsets.UTF_8) }
+            .getOrNull()?.let { decodeBookmarks(it) } ?: emptyList()
+    }
+
+    private fun saveBookmarks() {
+        runCatching { bookmarksFile().writeText(encodeBookmarks(bookmarks), Charsets.UTF_8) }
+    }
+
 
     private fun saveTabs() {
         val list = _tabs.value

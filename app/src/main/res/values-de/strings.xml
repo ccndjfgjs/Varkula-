@@ -375,4 +375,9 @@
     <string name="tool_error_prefix">Fehler: %1$s</string>
     <string name="chat_fallback_title">Chat</string>
     <string name="image_read_failed">Bild konnte nicht gelesen werden</string>
+    <string name="browser_bookmark_already">Schon in Lesezeichen</string>
+    <string name="browser_bookmark_added">Zu Lesezeichen hinzugefügt</string>
+    <string name="browser_bookmark_removed">Lesezeichen entfernt</string>
+    <string name="browser_bookmark_bad_url">Nichts hinzuzufügen: Seite ist leer</string>
+    <string name="browser_bookmark_not_found">Lesezeichen nicht gefunden</string>
 </resources>

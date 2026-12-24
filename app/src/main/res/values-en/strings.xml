@@ -375,4 +375,9 @@
     <string name="tool_error_prefix">Error: %1$s</string>
     <string name="chat_fallback_title">Chat</string>
     <string name="image_read_failed">Failed to read the image</string>
+    <string name="browser_bookmark_already">Already in bookmarks</string>
+    <string name="browser_bookmark_added">Added to bookmarks</string>
+    <string name="browser_bookmark_removed">Bookmark removed</string>
+    <string name="browser_bookmark_bad_url">Nothing to add: page is empty</string>
+    <string name="browser_bookmark_not_found">Bookmark not found</string>
 </resources>

@@ -375,4 +375,9 @@
     <string name="tool_error_prefix">Ошибка: %1$s</string>
     <string name="chat_fallback_title">Чат</string>
     <string name="image_read_failed">Не удалось прочитать изображение</string>
+    <string name="browser_bookmark_already">Уже в закладках</string>
+    <string name="browser_bookmark_added">Добавлено в закладки</string>
+    <string name="browser_bookmark_removed">Закладка удалена</string>
+    <string name="browser_bookmark_bad_url">Нечего добавить: страница пуста</string>
+    <string name="browser_bookmark_not_found">Закладка не найдена</string>
 </resources>
