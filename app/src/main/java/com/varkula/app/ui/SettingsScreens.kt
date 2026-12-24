@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Camera
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Mic
@@ -85,7 +86,9 @@ import com.varkula.app.model.AppState
 import com.varkula.app.model.Protocol
 import com.varkula.app.model.TtsEngine
 import com.varkula.app.model.ProviderConfig
+import com.varkula.app.model.UserPreset
 import com.varkula.app.model.providerPresets
+import com.varkula.app.model.toProviderDraft
 import com.varkula.app.util.has
 
 private val SuccessColor = Color(0xFF2E7D32)
@@ -151,9 +154,13 @@ fun ProvidersScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = n
 
     if (creating) {
         ProviderPickerDialog(
+            userPresets = state.settings.userPresets,
             onPick = { picked ->
                 creating = false
                 editing = picked
+            },
+            onRemoveUserPreset = { preset ->
+                vm.updateSettings { s -> s.copy(userPresets = s.userPresets.filterNot { it.id == preset.id }) }
             },
             onDismiss = { creating = false },
         )
@@ -374,7 +381,12 @@ private fun ProviderEditor(
 }
 
 @Composable
-private fun ProviderPickerDialog(onPick: (ProviderConfig) -> Unit, onDismiss: () -> Unit) {
+private fun ProviderPickerDialog(
+    userPresets: List<UserPreset>,
+    onPick: (ProviderConfig) -> Unit,
+    onRemoveUserPreset: (UserPreset) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val presets = remember { providerPresets() }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -406,6 +418,47 @@ private fun ProviderPickerDialog(onPick: (ProviderConfig) -> Unit, onDismiss: ()
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                }
+                if (userPresets.isNotEmpty()) {
+                    item(key = "user-presets-header") {
+                        Text(
+                            stringResource(R.string.my_presets),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    items(userPresets, key = { "user-" + it.id }) { preset ->
+                        AppCard(onClick = { onPick(preset.toProviderDraft()) }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                ProviderBadge(preset.name.trim().take(1).uppercase())
+                                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                    Text(
+                                        preset.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        stringResource(R.string.provider_line, stringResource(preset.protocol.labelRes), preset.baseUrl),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(onClick = { onRemoveUserPreset(preset) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.delete))
+                                }
+                            }
+                        }
+                    }
+                    item(key = "builtin-presets-header") {
+                        Text(
+                            stringResource(R.string.builtin_presets),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
                 items(presets, key = { it.id }) { preset ->

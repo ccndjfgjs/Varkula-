@@ -442,4 +442,6 @@
     <string name="autonomy_short_ask_all">Immer</string>
     <string name="autonomy_short_ask_risky">Für Riskante</string>
     <string name="autonomy_short_auto">Auto</string>
+    <string name="my_presets">Meine Voreinstellungen</string>
+    <string name="builtin_presets">Eingebaut</string>
 </resources>

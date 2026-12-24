@@ -7,9 +7,16 @@ import com.varkula.app.files.WorkspaceFs
 import com.varkula.app.model.MemoryBase
 import com.varkula.app.model.MemoryFact
 import com.varkula.app.model.MemoryType
+import com.varkula.app.model.PresetError
 import com.varkula.app.model.Project
+import com.varkula.app.model.Protocol
 import com.varkula.app.model.Skill
+import com.varkula.app.model.UserPreset
+import com.varkula.app.model.buildUserPreset
 import com.varkula.app.model.newId
+import com.varkula.app.model.providerPresetNames
+import com.varkula.app.model.removeUserPreset
+import com.varkula.app.model.validateUserPreset
 import com.varkula.app.net.ToolSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -400,5 +407,63 @@ fun buildTools(): List<Tool> = listOf(
         ),
     ) { a, c ->
         c.browser.installExtension(a.str("addon"), byAgent = true)
+    },
+
+    // ----- Пресеты провайдеров -----
+    tool(
+        "provider_preset_add",
+        "Добавить пресет провайдера в окно «Добавить провайдера» (название, адрес API, модель). Ключ API не нужен — его вводят вручную.",
+        Risk.DANGEROUS,
+        schema(
+            Triple("name", "string", "Название пресета, например Sybil"),
+            Triple("baseUrl", "string", "Адрес API (http:// или https://), например https://api.hub.sybil.com/v1"),
+            Triple("model", "string", "Модель по умолчанию, например deepseek-v4.1-flash"),
+            Triple("protocol", "string", "openai (по умолчанию) или anthropic"),
+            required = listOf("name", "baseUrl", "model"),
+        ),
+    ) { a, c ->
+        val name = a.str("name")
+        val baseUrl = a.str("baseUrl")
+        val model = a.str("model")
+        val protocol = when (a.strOrNull("protocol")?.trim()?.lowercase()) {
+            null, "", "openai", "openai_compatible", "openai-compatible" -> Protocol.OPENAI_COMPATIBLE
+            "anthropic", "claude" -> Protocol.ANTHROPIC
+            else -> throw IllegalArgumentException("Неизвестный протокол: нужен openai или anthropic")
+        }
+        var error: PresetError? = null
+        var created: UserPreset? = null
+        c.store.update { st ->
+            error = validateUserPreset(name, baseUrl, model, providerPresetNames(), st.settings.userPresets)
+            if (error != null) st else {
+                val p = buildUserPreset(name, baseUrl, model, protocol)
+                created = p
+                st.copy(settings = st.settings.copy(userPresets = st.settings.userPresets + p))
+            }
+        }
+        when (error) {
+            PresetError.EMPTY_NAME -> throw IllegalArgumentException("Пустое название пресета")
+            PresetError.BAD_URL -> throw IllegalArgumentException("Адрес API должен начинаться с http:// или https://")
+            PresetError.EMPTY_MODEL -> throw IllegalArgumentException("Пустая модель пресета")
+            PresetError.DUPLICATE_NAME -> throw IllegalArgumentException("Пресет с названием «${name.trim()}» уже есть")
+            null -> {}
+        }
+        "Пресет добавлен: ${created?.name} — ${created?.baseUrl} (${created?.model})"
+    },
+
+    tool(
+        "provider_preset_remove",
+        "Удалить пользовательский пресет провайдера по названию (встроенные не удаляются).",
+        Risk.DANGEROUS,
+        schema(Triple("name", "string", "Название пользовательского пресета"), required = listOf("name")),
+    ) { a, c ->
+        val key = a.str("name").trim()
+        var removed = false
+        c.store.update { st ->
+            val rest = removeUserPreset(st.settings.userPresets, key)
+            removed = rest.size != st.settings.userPresets.size
+            if (removed) st.copy(settings = st.settings.copy(userPresets = rest)) else st
+        }
+        if (!removed) throw IllegalArgumentException("Пользовательский пресет «$key» не найден")
+        "Пресет удалён: $key"
     },
 )

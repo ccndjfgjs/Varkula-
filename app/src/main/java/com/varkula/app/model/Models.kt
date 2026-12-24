@@ -84,6 +84,62 @@ fun providerPresets(): List<ProviderConfig> = listOf(
         baseUrl = "https://inference.dahl.global/v1", model = "deepseek-ai/DeepSeek-V4-Flash-0731"),
 )
 
+/**
+ * Пользовательский пресет провайдера (его добавляет человек или агент).
+ * Хранится в настройках; при выборе в окне «Добавить провайдера» превращается в провайдера
+ * с новым id — ключ API человек вводит сам.
+ */
+@Serializable
+data class UserPreset(
+    val id: String = newId(),
+    val name: String,
+    val protocol: Protocol = Protocol.OPENAI_COMPATIBLE,
+    val baseUrl: String,
+    val model: String,
+)
+
+/** Ошибки проверки пользовательского пресета. */
+enum class PresetError { EMPTY_NAME, BAD_URL, EMPTY_MODEL, DUPLICATE_NAME }
+
+/** Имена встроенных пресетов — чтобы пользовательский не повторял их название. */
+fun providerPresetNames(): Set<String> = providerPresets().map { it.name }.toSet()
+
+/**
+ * Проверяет новый пресет. Возвращает ошибку или null, если всё верно.
+ * Дубликат — совпадение названия с встроенным или уже добавленным (без учёта регистра).
+ */
+fun validateUserPreset(
+    name: String,
+    baseUrl: String,
+    model: String,
+    builtinNames: Set<String>,
+    userPresets: List<UserPreset>,
+): PresetError? {
+    val n = name.trim()
+    if (n.isEmpty()) return PresetError.EMPTY_NAME
+    val u = baseUrl.trim()
+    if (!u.startsWith("https://") && !u.startsWith("http://")) return PresetError.BAD_URL
+    if (model.trim().isEmpty()) return PresetError.EMPTY_MODEL
+    if (builtinNames.any { it.equals(n, ignoreCase = true) }) return PresetError.DUPLICATE_NAME
+    if (userPresets.any { it.name.trim().equals(n, ignoreCase = true) }) return PresetError.DUPLICATE_NAME
+    return null
+}
+
+/** Собирает пользовательский пресет из уже проверенных значений (значения обрезаются). */
+fun buildUserPreset(name: String, baseUrl: String, model: String, protocol: Protocol): UserPreset =
+    UserPreset(name = name.trim(), protocol = protocol, baseUrl = baseUrl.trim(), model = model.trim())
+
+/** Удаляет пользовательский пресет по id или по названию (без учёта регистра). */
+fun removeUserPreset(presets: List<UserPreset>, idOrName: String): List<UserPreset> {
+    val key = idOrName.trim()
+    return presets.filterNot { it.id == key || it.name.equals(key, ignoreCase = true) }
+}
+
+/** Превращает пользовательский пресет в заготовку провайдера (новый id, пустой ключ). */
+fun UserPreset.toProviderDraft(): ProviderConfig =
+    ProviderConfig(name = name, protocol = protocol, baseUrl = baseUrl, model = model)
+
+
 /** Факт в базе памяти. fromAgent = true, если факт записал агент, а не пользователь. */
 @Serializable
 data class MemoryFact(
@@ -214,6 +270,8 @@ data class Settings(
     val generalFolderUri: String? = null,
     /** Язык интерфейса; SYSTEM — системный (ru/en/de, прочие → русский). */
     val uiLanguage: UiLanguage = UiLanguage.SYSTEM,
+    /** Пользовательские пресеты провайдеров (добавленные человеком или агентом). */
+    val userPresets: List<UserPreset> = emptyList(),
 )
 
 /** Всё состояние приложения; хранится в одном JSON-файле в приватной папке приложения. */

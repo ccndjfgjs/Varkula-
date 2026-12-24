@@ -442,4 +442,6 @@
     <string name="autonomy_short_ask_all">Всегда</string>
     <string name="autonomy_short_ask_risky">Для опасных</string>
     <string name="autonomy_short_auto">Авто</string>
+    <string name="my_presets">Мои пресеты</string>
+    <string name="builtin_presets">Встроенные</string>
 </resources>
