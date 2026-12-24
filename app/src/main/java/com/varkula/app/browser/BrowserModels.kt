@@ -39,13 +39,24 @@ data class AmoAddon(
     val slug: String = "",
     val author: String = "",
     val summary: String = "",
+    val fileUrl: String = "",
+)
+
+@Serializable
+data class InstalledExtension(
+    val id: String = "",
+    val name: String = "",
+    val version: String = "",
+    val enabled: Boolean = true,
 )
 
 data class InstallPrompt(
+    val id: String,
     val addonName: String,
     val permissions: List<String>,
     val origins: List<String>,
     val byAgent: Boolean,
+    val isUpdate: Boolean = false,
 )
 
 /** Как владельцы представляются в BrowserTabInfo.owner. */
@@ -145,6 +156,20 @@ fun parseAddonSlug(input: String): String {
     return trimmed
 }
 
+/** Разбирает одиночный addon-объект API v5 (ответ addon-by-slug). */
+fun parseAmoAddon(jsonText: String): AmoAddon? = try {
+    val obj = brandJson.parseToJsonElement(jsonText).jsonObject
+    val slug = obj["slug"]?.jsonPrimitive?.contentOrNull ?: return null
+    AmoAddon(
+        name = extractAmoString(obj["name"]),
+        slug = slug,
+        author = obj["authors"]?.jsonArray?.firstOrNull()
+            ?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull ?: "",
+        summary = extractAmoString(obj["summary"]),
+        fileUrl = extractAmoFileUrl(obj),
+    )
+} catch (_: Exception) { null }
+
 /** Разбирает JSON-ответ AMO API v5 search. */
 fun parseAmoSearch(jsonText: String): List<AmoAddon> = try {
     val root = brandJson.parseToJsonElement(jsonText).jsonObject
@@ -156,9 +181,19 @@ fun parseAmoSearch(jsonText: String): List<AmoAddon> = try {
         val summary = extractAmoString(obj["summary"])
         val author = obj["authors"]?.jsonArray?.firstOrNull()
             ?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull ?: ""
-        AmoAddon(name = name, slug = slug, author = author, summary = summary)
+        val fileUrl = extractAmoFileUrl(obj)
+        AmoAddon(name = name, slug = slug, author = author, summary = summary, fileUrl = fileUrl)
     }
 } catch (_: Exception) { emptyList() }
+
+/** Адрес установки .xpi из current_version.file.url; относительный дополняем каталогом. */
+private fun extractAmoFileUrl(obj: JsonObject): String {
+    val raw = (obj["current_version"]?.jsonObject
+        ?.get("file")?.jsonObject
+        ?.get("url")?.jsonPrimitive?.contentOrNull) ?: return ""
+    return if (raw.startsWith("http://") || raw.startsWith("https://")) raw
+    else "https://addons.mozilla.org" + (if (raw.startsWith("/")) "" else "/") + raw
+}
 
 private fun extractAmoString(elem: kotlinx.serialization.json.JsonElement?): String {
     if (elem == null) return ""

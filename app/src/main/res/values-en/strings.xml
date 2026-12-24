@@ -380,4 +380,18 @@
     <string name="browser_bookmark_removed">Bookmark removed</string>
     <string name="browser_bookmark_bad_url">Nothing to add: page is empty</string>
     <string name="browser_bookmark_not_found">Bookmark not found</string>
+    <string name="browser_ext_not_found">Extension not found</string>
+    <string name="browser_ext_no_file">Extension has no install file</string>
+    <string name="browser_ext_installed">Installed</string>
+    <string name="browser_ext_error">Could not install the extension</string>
+    <string name="browser_ext_not_found2">Extension not found</string>
+    <string name="browser_ext_toggled">Extension changed</string>
+    <string name="browser_ext_uninstalled">Extension removed</string>
+    <string name="browser_ext_err_network">Network error</string>
+    <string name="browser_ext_err_bad">Invalid extension ID</string>
+    <string name="browser_ext_err_corrupt">Extension file is corrupted</string>
+    <string name="browser_ext_err_blocked">Extension is blocked</string>
+    <string name="browser_ext_err_canceled">Installation cancelled</string>
+    <string name="browser_ext_err_incompatible">Extension is incompatible</string>
+    <string name="browser_ext_err_other">Unknown error</string>
 </resources>

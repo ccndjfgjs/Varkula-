@@ -3,6 +3,7 @@ package com.varkula.app.browser
 import android.app.Application
 import com.varkula.app.R
 import com.varkula.app.i18n.AppLocale
+import com.varkula.app.i18n.resolveTag
 import com.varkula.app.model.newId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -12,10 +13,14 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
 import org.json.JSONObject
+import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.WebExtension
+import org.mozilla.geckoview.WebExtensionController
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -97,6 +102,22 @@ class BrowserController(private val app: Application) {
     // ── Закладки ───────────────────────────────────────────────────────────
     private var bookmarks: List<Bookmark> = emptyList()
     private var bookmarksLoaded = false
+
+    // ── Расширения ──────────────────────────────────────────────────────────
+    private val uiLangTag: String by lazy {
+        resolveTag(AppLocale.choice(app), AppLocale.systemLanguage())
+    }
+    private val extensions by lazy { BrowserExtensions(OkHttpClient(), uiLangTag) }
+
+    private val _installPrompt = MutableStateFlow<InstallPrompt?>(null)
+    /** Голова очереди запросов на подтверждение установки (увидеть поверх любого экрана). */
+    val installPrompt: StateFlow<InstallPrompt?> = _installPrompt
+    private val promptQueue = ArrayDeque<InstallPrompt>()
+    private val pendingPermission =
+        ConcurrentHashMap<String, GeckoResult<WebExtension.PermissionPromptResponse>>()
+    private val pendingUpdate = ConcurrentHashMap<String, GeckoResult<AllowOrDeny>>()
+    @Volatile
+    private var nextInstallByAgent = false
 
     // ── Публичные состояния и утилиты UI ───────────────────────────────────
 
@@ -190,6 +211,49 @@ class BrowserController(private val app: Application) {
         bridgeRequested = true
         val rt = GeckoRuntime.getDefault(app)
         runtime = rt
+        rt.webExtensionController.setPromptDelegate(object : WebExtensionController.PromptDelegate {
+            override fun onInstallPromptRequest(
+                extension: WebExtension,
+                permissions: Array<String>,
+                origins: Array<String>,
+            ): GeckoResult<WebExtension.PermissionPromptResponse> {
+                val r = GeckoResult<WebExtension.PermissionPromptResponse>()
+                val id = newId()
+                pendingPermission[id] = r
+                enqueuePrompt(
+                    InstallPrompt(
+                        id = id,
+                        addonName = extension.metaData?.name ?: extension.id,
+                        permissions = permissions.toList(),
+                        origins = origins.toList(),
+                        byAgent = nextInstallByAgent,
+                    )
+                )
+                return r
+            }
+
+            override fun onUpdatePrompt(
+                extension: WebExtension,
+                oldExtension: WebExtension,
+                newPermissions: Array<String>,
+                newOrigins: Array<String>,
+            ): GeckoResult<AllowOrDeny> {
+                val r = GeckoResult<AllowOrDeny>()
+                val id = newId()
+                pendingUpdate[id] = r
+                enqueuePrompt(
+                    InstallPrompt(
+                        id = id,
+                        addonName = extension.metaData?.name ?: extension.id,
+                        permissions = newPermissions.toList(),
+                        origins = newOrigins.toList(),
+                        byAgent = nextInstallByAgent,
+                        isUpdate = true,
+                    )
+                )
+                return r
+            }
+        })
         rt.webExtensionController
             .ensureBuiltIn(BRIDGE_URL, BRIDGE_ID)
             .accept { ext ->
@@ -199,6 +263,26 @@ class BrowserController(private val app: Application) {
                     _tabs.value.forEach { t -> attachBridge(t.session, ext) }
                 }
             }
+    }
+
+    private fun enqueuePrompt(prompt: InstallPrompt) {
+        promptQueue.addLast(prompt)
+        if (_installPrompt.value == null) {
+            _installPrompt.value = promptQueue.removeFirst()
+        }
+    }
+
+    /** Ответ на текущий запрос подтверждения установки. */
+    fun answerInstallPrompt(allow: Boolean) {
+        val cur = _installPrompt.value ?: return
+        _installPrompt.value = null
+        if (cur.isUpdate) {
+            pendingUpdate.remove(cur.id)?.complete(if (allow) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
+        } else {
+            pendingPermission.remove(cur.id)?.complete(WebExtension.PermissionPromptResponse(allow, false))
+        }
+        val next = promptQueue.removeFirstOrNull()
+        if (next != null) _installPrompt.value = next
     }
 
     private fun createTab(owner: String, about: String, restoreUrl: String? = null): Tab {
@@ -547,6 +631,100 @@ class BrowserController(private val app: Application) {
         }
         if (result["ok"] != true) error(result["error"]?.toString() ?: "Ошибка браузера")
         return result
+    }
+
+    // ── Расширения: поиск, установка, управление ──────────────────────────
+
+    /** Поиск расширений в каталоге Mozilla. */
+    suspend fun searchExtensions(query: String): List<AmoAddon> = extensions.search(query)
+
+    /**
+     * Установка расширения. Сначала получает адрес .xpi из каталога по slug/ссылке,
+     * затем GeckoView проверяет подпись и через диалог подтверждения спрашивает права.
+     * Завершается после ответа на диалог (или падением установки).
+     */
+    suspend fun installExtension(slugOrLink: String, byAgent: Boolean = false): String {
+        val slug = parseAddonSlug(slugOrLink)
+        val addon = extensions.addonBySlug(slug) ?: error(str(R.string.browser_ext_not_found))
+        val url = addon.fileUrl.ifEmpty { error(str(R.string.browser_ext_no_file)) }
+        nextInstallByAgent = byAgent
+        val result = withContext(Dispatchers.Main) {
+            runtime?.webExtensionController?.install(url, WebExtensionController.INSTALLATION_METHOD_MANAGER)
+        } ?: error(str(R.string.browser_not_ready))
+        return try {
+            result.awaitGecko()
+            str(R.string.browser_ext_installed) + ": " + addon.name.ifEmpty { addon.slug }
+        } catch (e: WebExtension.InstallException) {
+            error(str(R.string.browser_ext_error) + ": " + installErrorText(e.code))
+        } catch (e: Exception) {
+            error(str(R.string.browser_ext_error) + ": " + (e.message ?: e.javaClass.simpleName))
+        }
+    }
+
+    /** Список установленных расширений (id, имя, версия, включено ли). */
+    suspend fun installedExtensions(): List<InstalledExtension> = withContext(Dispatchers.Main) {
+        val rt = runtime ?: return@withContext emptyList()
+        runCatching {
+            rt.webExtensionController.list().awaitGecko().map { ext ->
+                InstalledExtension(
+                    id = ext.id,
+                    name = ext.metaData?.name.orEmpty(),
+                    version = ext.metaData?.version.orEmpty(),
+                    enabled = ext.metaData?.enabled ?: true,
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Включить/выключить установленное расширение. */
+    suspend fun toggleExtension(id: String, enable: Boolean): String = withContext(Dispatchers.Main) {
+        val rt = runtime ?: error(str(R.string.browser_not_ready))
+        val ext = rt.webExtensionController.list().awaitGecko().firstOrNull { it.id == id }
+            ?: error(str(R.string.browser_ext_not_found2))
+        val source = WebExtensionController.EnableSource.USER
+        runCatching {
+            if (enable) rt.webExtensionController.enable(ext, source).awaitGecko()
+            else rt.webExtensionController.disable(ext, source).awaitGecko()
+        }.getOrElse { error(str(R.string.browser_ext_error)) }
+        str(R.string.browser_ext_toggled)
+    }
+
+    /** Удалить установленное расширение. */
+    suspend fun uninstallExtension(id: String): String = withContext(Dispatchers.Main) {
+        val rt = runtime ?: error(str(R.string.browser_not_ready))
+        val ext = rt.webExtensionController.list().awaitGecko().firstOrNull { it.id == id }
+            ?: error(str(R.string.browser_ext_not_found2))
+        runCatching {
+            rt.webExtensionController.uninstall(ext).awaitGecko()
+        }.getOrElse { error(str(R.string.browser_ext_error)) }
+        str(R.string.browser_ext_uninstalled)
+    }
+
+    /** Человеческий текст для кода ошибки установки расширения. */
+    private fun installErrorText(code: Int): String = when (code) {
+        WebExtension.InstallException.ErrorCodes.ERROR_NETWORK_FAILURE ->
+            str(R.string.browser_ext_err_network)
+        WebExtension.InstallException.ErrorCodes.ERROR_INCORRECT_ID ->
+            str(R.string.browser_ext_err_bad)
+        WebExtension.InstallException.ErrorCodes.ERROR_CORRUPT_FILE ->
+            str(R.string.browser_ext_err_corrupt)
+        WebExtension.InstallException.ErrorCodes.ERROR_BLOCKLISTED ->
+            str(R.string.browser_ext_err_blocked)
+        WebExtension.InstallException.ErrorCodes.ERROR_USER_CANCELED ->
+            str(R.string.browser_ext_err_canceled)
+        WebExtension.InstallException.ErrorCodes.ERROR_INCOMPATIBLE ->
+            str(R.string.browser_ext_err_incompatible)
+        else -> str(R.string.browser_ext_err_other)
+    }
+
+    /** Ожидание завершения GeckoResult в корутине. */
+    private suspend fun <T : Any> GeckoResult<T>.awaitGecko(): T {
+        val d = CompletableDeferred<T>()
+        accept(
+            { v -> d.complete(checkNotNull(v) { "GeckoView вернул null" }) },
+            { e -> d.completeExceptionally(e ?: RuntimeException("GeckoView упал без причины")) },
+        )
+        return d.await()
     }
 
     // ── Хранение вкладок ──────────────────────────────────────────────────

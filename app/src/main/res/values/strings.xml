@@ -380,4 +380,18 @@
     <string name="browser_bookmark_removed">Закладка удалена</string>
     <string name="browser_bookmark_bad_url">Нечего добавить: страница пуста</string>
     <string name="browser_bookmark_not_found">Закладка не найдена</string>
+    <string name="browser_ext_not_found">Расширение не найдено</string>
+    <string name="browser_ext_no_file">У расширения нет файла установки</string>
+    <string name="browser_ext_installed">Установлено</string>
+    <string name="browser_ext_error">Не удалось установить расширение</string>
+    <string name="browser_ext_not_found2">Расширение не найдено</string>
+    <string name="browser_ext_toggled">Расширение изменено</string>
+    <string name="browser_ext_uninstalled">Расширение удалено</string>
+    <string name="browser_ext_err_network">Сетевая ошибка</string>
+    <string name="browser_ext_err_bad">Неверный идентификатор расширения</string>
+    <string name="browser_ext_err_corrupt">Файл расширения повреждён</string>
+    <string name="browser_ext_err_blocked">Расширение блокировано</string>
+    <string name="browser_ext_err_canceled">Установка отменена</string>
+    <string name="browser_ext_err_incompatible">Расширение несовместимо</string>
+    <string name="browser_ext_err_other">Неизвестная ошибка</string>
 </resources>

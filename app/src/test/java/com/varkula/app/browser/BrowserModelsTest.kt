@@ -176,6 +176,36 @@ class BrowserModelsTest {
         assertTrue(parseAmoSearch("{{{").isEmpty())
     }
 
+    @Test fun `parse amo search with file url`() {
+        val json = """{
+            "results": [{
+                "slug": "darkreader",
+                "name": "Dark Reader",
+                "current_version": {"file": {"url": "/firefox/downloads/latest/darkreader/latest-darkreader.xpi"}}
+            }]
+        }"""
+        val list = parseAmoSearch(json)
+        assertEquals(1, list.size)
+        assertEquals("https://addons.mozilla.org/firefox/downloads/latest/darkreader/latest-darkreader.xpi", list[0].fileUrl)
+    }
+
+    @Test fun `parse amo addon single object`() {
+        val json = """{
+            "slug": "ublock-origin",
+            "name": "uBlock Origin",
+            "summary": "Блокировщик",
+            "current_version": {"file": {"url": "https://addons.mozilla.org/firefox/downloads/latest/ublock.xpi"}}
+        }"""
+        val addon = parseAmoAddon(json)
+        assertNotNull(addon)
+        assertEquals("uBlock Origin", addon!!.name)
+        assertEquals("https://addons.mozilla.org/firefox/downloads/latest/ublock.xpi", addon.fileUrl)
+    }
+
+    @Test fun `parse amo addon broken returns null`() {
+        assertEquals(null, parseAmoAddon("not json"))
+    }
+
     // ── permissionKey ──────────────────────────────────────────────────────
 
     @Test fun `known permission returns key`() {

@@ -380,4 +380,18 @@
     <string name="browser_bookmark_removed">Lesezeichen entfernt</string>
     <string name="browser_bookmark_bad_url">Nichts hinzuzufügen: Seite ist leer</string>
     <string name="browser_bookmark_not_found">Lesezeichen nicht gefunden</string>
+    <string name="browser_ext_not_found">Erweiterung nicht gefunden</string>
+    <string name="browser_ext_no_file">Erweiterung hat keine Installationsdatei</string>
+    <string name="browser_ext_installed">Installiert</string>
+    <string name="browser_ext_error">Erweiterung konnte nicht installiert werden</string>
+    <string name="browser_ext_not_found2">Erweiterung nicht gefunden</string>
+    <string name="browser_ext_toggled">Erweiterung geändert</string>
+    <string name="browser_ext_uninstalled">Erweiterung entfernt</string>
+    <string name="browser_ext_err_network">Netzwerkfehler</string>
+    <string name="browser_ext_err_bad">Ungültige Erweiterungs-ID</string>
+    <string name="browser_ext_err_corrupt">Datei der Erweiterung ist beschädigt</string>
+    <string name="browser_ext_err_blocked">Erweiterung ist gesperrt</string>
+    <string name="browser_ext_err_canceled">Installation abgebrochen</string>
+    <string name="browser_ext_err_incompatible">Erweiterung ist inkompatibel</string>
+    <string name="browser_ext_err_other">Unbekannter Fehler</string>
 </resources>
