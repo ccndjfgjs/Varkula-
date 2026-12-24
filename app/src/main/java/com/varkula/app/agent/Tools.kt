@@ -271,26 +271,35 @@ fun buildTools(): List<Tool> = listOf(
 
     // ----- Встроенный браузер (Firefox) -----
     tool(
-        "browser_open", "Открыть адрес во встроенном браузере Firefox.", Risk.WRITE,
-        schema(Triple("url", "string", "Адрес http или https"), required = listOf("url")),
+        "browser_open", "Открыть адрес во встроенном браузере Firefox. Вкладки, доступные агенту; чужие — нельзя.", Risk.WRITE,
+        schema(
+            Triple("url", "string", "Адрес http или https"),
+            Triple("new_tab", "boolean", "true — открыть в новой агентской вкладке (по умолчанию открывает в текущей, если она агентская)"),
+            Triple("tab", "string", "id вкладки из browser_tabs (по умолчанию активная)"),
+            required = listOf("url"),
+        ),
     ) { a, c ->
         val url = a.str("url")
         require(url.startsWith("http://") || url.startsWith("https://")) { "Нужен адрес http(s)" }
-        c.browser.open(url)
+        c.browser.agentOpen(url, newTab = a.strOrNull("new_tab") == "true", tabId = a.strOrNull("tab"))
     },
 
     tool(
         "browser_read", "Прочитать текст открытой во встроенном браузере страницы.", Risk.READ,
-        schema(required = emptyList()),
-    ) { _, c ->
-        c.browser.read()
+        schema(Triple("tab", "string", "id вкладки из browser_tabs (по умолчанию активная)"), required = emptyList()),
+    ) { a, c ->
+        c.browser.read(a.strOrNull("tab"))
     },
 
     tool(
         "browser_click", "Нажать элемент на открытой странице по CSS-селектору.", Risk.WRITE,
-        schema(Triple("selector", "string", "CSS-селектор элемента, например button.submit"), required = listOf("selector")),
+        schema(
+            Triple("selector", "string", "CSS-селектор элемента, например button.submit"),
+            Triple("tab", "string", "id вкладки из browser_tabs (по умолчанию активная)"),
+            required = listOf("selector"),
+        ),
     ) { a, c ->
-        c.browser.click(a.str("selector"))
+        c.browser.click(a.str("selector"), a.strOrNull("tab"))
     },
 
     tool(
@@ -298,9 +307,98 @@ fun buildTools(): List<Tool> = listOf(
         schema(
             Triple("selector", "string", "CSS-селектор поля ввода"),
             Triple("text", "string", "Текст для ввода"),
+            Triple("tab", "string", "id вкладки из browser_tabs (по умолчанию активная)"),
             required = listOf("selector", "text"),
         ),
     ) { a, c ->
-        c.browser.type(a.str("selector"), a.str("text"))
+        c.browser.type(a.str("selector"), a.str("text"), a.strOrNull("tab"))
+    },
+
+    tool(
+        "browser_tabs", "Список вкладок, доступных агенту: id, заголовок, адрес.", Risk.READ,
+        schema(required = emptyList()),
+    ) { _, c ->
+        c.browser.agentTabs()
+    },
+
+    tool(
+        "browser_new_tab", "Открыть новую агентскую вкладку (пустую или с адресом).", Risk.WRITE,
+        schema(Triple("url", "string", "Адрес для новой вкладки (необязательно)"), required = emptyList()),
+    ) { a, c ->
+        c.browser.agentNewTab(a.strOrNull("url"))
+    },
+
+    tool(
+        "browser_switch_tab", "Сделать вкладку активной (только доступную агенту).", Risk.WRITE,
+        schema(Triple("tab", "string", "id вкладки из browser_tabs"), required = listOf("tab")),
+    ) { a, c ->
+        c.browser.agentSwitchTab(a.str("tab"))
+    },
+
+    tool(
+        "browser_close_tab", "Закрыть вкладку (только доступную агенту).", Risk.WRITE,
+        schema(Triple("tab", "string", "id вкладки из browser_tabs"), required = listOf("tab")),
+    ) { a, c ->
+        c.browser.agentCloseTab(a.str("tab"))
+    },
+
+    tool(
+        "browser_back", "Назад по истории вкладки.", Risk.WRITE,
+        schema(Triple("tab", "string", "id вкладки из browser_tabs (по умолчанию активная)"), required = emptyList()),
+    ) { a, c ->
+        c.browser.agentBack(a.strOrNull("tab"))
+    },
+
+    tool(
+        "browser_forward", "Вперёд по истории вкладки.", Risk.WRITE,
+        schema(Triple("tab", "string", "id вкладки из browser_tabs (по умолчанию активная)"), required = emptyList()),
+    ) { a, c ->
+        c.browser.agentForward(a.strOrNull("tab"))
+    },
+
+    tool(
+        "browser_bookmarks", "Список закладок: id и заголовок.", Risk.READ,
+        schema(required = emptyList()),
+    ) { _, c ->
+        c.browser.agentBookmarks()
+    },
+
+    tool(
+        "browser_bookmark_add", "Добавить закладку. Без url — страница указанной вкладки.", Risk.WRITE,
+        schema(
+            Triple("url", "string", "Адрес (необязательно, если есть tab или активная вкладка)"),
+            Triple("title", "string", "Заголовок (необязательно)"),
+            Triple("tab", "string", "id вкладки, чью страницу добавить (по умолчанию активная)"),
+            required = emptyList(),
+        ),
+    ) { a, c ->
+        c.browser.agentAddBookmark(a.strOrNull("url"), a.strOrNull("title"), a.strOrNull("tab"))
+    },
+
+    tool(
+        "browser_bookmark_remove", "Удалить закладку по id из browser_bookmarks.", Risk.WRITE,
+        schema(Triple("id", "string", "id закладки"), required = listOf("id")),
+    ) { a, c ->
+        c.browser.userRemoveBookmark(a.str("id"))
+    },
+
+    tool(
+        "browser_search_extensions", "Поиск расширений Firefox в каталоге Mozilla.", Risk.READ,
+        schema(Triple("query", "string", "Поисковый запрос, например блокировщик рекламы"), required = listOf("query")),
+    ) { a, c ->
+        c.browser.searchExtensions(a.str("query")).let { found ->
+            if (found.isEmpty()) "Ничего не найдено"
+            else found.joinToString("\n") { "slug=${it.slug} — ${it.name} — by ${it.author} — ${it.summary}" }
+        }
+    },
+
+    tool(
+        "browser_install_extension", "Установить расширение Firefox из каталога Mozilla. Всплывёт окно подтверждения прав.", Risk.WRITE,
+        schema(
+            Triple("addon", "string", "slug из browser_search_extensions или ссылка addons.mozilla.org/.../addon/<slug>/"),
+            required = listOf("addon"),
+        ),
+    ) { a, c ->
+        c.browser.installExtension(a.str("addon"), byAgent = true)
     },
 )

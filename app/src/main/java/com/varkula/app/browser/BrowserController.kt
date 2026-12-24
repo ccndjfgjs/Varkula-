@@ -123,6 +123,12 @@ class BrowserController(private val app: Application) {
 
     private fun currentTab(): Tab? = _tabs.value.firstOrNull { it.id == _activeTabId.value }
 
+    /** Сессия активной вкладки (для GeckoView). */
+    fun currentSession(): GeckoSession? = currentTab()?.session
+
+    /** Сессия вкладки по id (для GeckoView при переключении). */
+    fun sessionOf(id: String): GeckoSession? = _tabs.value.firstOrNull { it.id == id }?.session
+
     /** Пользователь берёт управление активной вкладкой: агент её больше не трогает. */
     fun takeControl() {
         currentTab()?.let { t ->
@@ -473,6 +479,24 @@ class BrowserController(private val app: Application) {
 
     /** Список закладок. */
     fun userBookmarks(): List<Bookmark> = bookmarks
+
+    /** Агентская закладка: страница вкладки или явные url/title. */
+    suspend fun agentAddBookmark(url: String?, title: String?, tabId: String?): String {
+        if (!url.isNullOrBlank()) {
+            return addBookmark(url, title.orEmpty())
+        }
+        val tab = if (tabId != null) agentTab(tabId) else currentTab() ?: error(str(R.string.browser_not_ready))
+        if (!tab.control.isAgent) error(str(R.string.browser_tab_denied))
+        if (tab.url.isBlank() || tab.url == "about:blank") return str(R.string.browser_bookmark_bad_url)
+        return addBookmark(tab.url, title ?: tab.title)
+    }
+
+    /** Агент: текстовый список закладок. */
+    suspend fun agentBookmarks(): String {
+        if (bookmarks.isEmpty()) return str(R.string.browser_bookmarks_empty)
+        return bookmarks.joinToString("\n") { "${it.id} — ${it.title.ifBlank { it.url }}" }
+    }
+
 
     // ── Операции агента ───────────────────────────────────────────────────
 
