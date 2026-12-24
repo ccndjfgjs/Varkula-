@@ -394,4 +394,22 @@
     <string name="browser_ext_err_canceled">Installation cancelled</string>
     <string name="browser_ext_err_incompatible">Extension is incompatible</string>
     <string name="browser_ext_err_other">Unknown error</string>
+    <string name="ext_install_title">Install «%1$s»?</string>
+    <string name="ext_install_update_title">"%1$s" requests new permissions</string>
+    <string name="ext_install_permissions">Permissions</string>
+    <string name="ext_install_origins">Site access</string>
+    <string name="ext_install_allow">Install</string>
+    <string name="ext_install_deny">Cancel</string>
+    <string name="ext_perm_tabs">Access to tabs</string>
+    <string name="ext_perm_storage">Data storage</string>
+    <string name="ext_perm_bookmarks">Bookmarks</string>
+    <string name="ext_perm_notifications">Notifications</string>
+    <string name="ext_perm_clipboard">Clipboard</string>
+    <string name="ext_perm_downloads">Downloads</string>
+    <string name="ext_perm_webrequest">Observe and change network requests</string>
+    <string name="ext_perm_alarms">Timers</string>
+    <string name="ext_perm_cookies">Cookies</string>
+    <string name="ext_perm_management">Manage extensions</string>
+    <string name="ext_perm_privacy">Privacy settings</string>
+    <string name="ext_perm_contextmenus">Context menus</string>
 </resources>

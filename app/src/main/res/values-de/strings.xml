@@ -394,4 +394,22 @@
     <string name="browser_ext_err_canceled">Installation abgebrochen</string>
     <string name="browser_ext_err_incompatible">Erweiterung ist inkompatibel</string>
     <string name="browser_ext_err_other">Unbekannter Fehler</string>
+    <string name="ext_install_title">„%1$s“ installieren?</string>
+    <string name="ext_install_update_title">"%1$s" fordert neue Berechtigungen an</string>
+    <string name="ext_install_permissions">Berechtigungen</string>
+    <string name="ext_install_origins">Zugriff auf Websites</string>
+    <string name="ext_install_allow">Installieren</string>
+    <string name="ext_install_deny">Abbrechen</string>
+    <string name="ext_perm_tabs">Zugriff auf Register</string>
+    <string name="ext_perm_storage">Datenspeicher</string>
+    <string name="ext_perm_bookmarks">Lesezeichen</string>
+    <string name="ext_perm_notifications">Benachrichtigungen</string>
+    <string name="ext_perm_clipboard">Zwischenablage</string>
+    <string name="ext_perm_downloads">Downloads</string>
+    <string name="ext_perm_webrequest">Netzwerkanfragen beobachten und ändern</string>
+    <string name="ext_perm_alarms">Timer</string>
+    <string name="ext_perm_cookies">Cookies</string>
+    <string name="ext_perm_management">Erweiterungen verwalten</string>
+    <string name="ext_perm_privacy">Datenschutzeinstellungen</string>
+    <string name="ext_perm_contextmenus">Kontextmenüs</string>
 </resources>

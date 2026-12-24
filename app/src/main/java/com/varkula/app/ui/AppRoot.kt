@@ -156,6 +156,47 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
         )
     }
 
+    // Глобальный диалог подтверждения установки расширения (поверх любого экрана).
+    val installPrompt by vm.browser.installPrompt.collectAsState()
+    installPrompt?.let { p ->
+        AlertDialog(
+            onDismissRequest = { vm.browser.answerInstallPrompt(false) },
+            title = {
+                Text(stringResource(
+                    if (p.isUpdate) R.string.ext_install_update_title else R.string.ext_install_title,
+                    p.addonName,
+                ))
+            },
+            text = {
+                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                    if (p.permissions.isNotEmpty()) {
+                        Text(stringResource(R.string.ext_install_permissions), style = MaterialTheme.typography.titleSmall)
+                        p.permissions.forEach { perm ->
+                            Text(
+                                browserPermissionText(perm),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
+                    }
+                    if (p.origins.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(stringResource(R.string.ext_install_origins), style = MaterialTheme.typography.titleSmall)
+                        p.origins.forEach { o ->
+                            Text(o, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.browser.answerInstallPrompt(true) }) { Text(stringResource(R.string.ext_install_allow)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.browser.answerInstallPrompt(false) }) { Text(stringResource(R.string.ext_install_deny)) }
+            },
+        )
+    }
+
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
     var collapsed by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -352,5 +393,23 @@ fun EmptyHint(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(vertical = 12.dp),
     )
+}
+
+/** Человеческое название права расширения; неизвестное право — как есть. */
+@Composable
+fun browserPermissionText(perm: String): String = when (perm) {
+    "tabs" -> stringResource(R.string.ext_perm_tabs)
+    "storage" -> stringResource(R.string.ext_perm_storage)
+    "bookmarks" -> stringResource(R.string.ext_perm_bookmarks)
+    "notifications" -> stringResource(R.string.ext_perm_notifications)
+    "clipboardWrite", "clipboardRead" -> stringResource(R.string.ext_perm_clipboard)
+    "downloads" -> stringResource(R.string.ext_perm_downloads)
+    "webRequest", "webRequestBlocking" -> stringResource(R.string.ext_perm_webrequest)
+    "alarms" -> stringResource(R.string.ext_perm_alarms)
+    "cookies" -> stringResource(R.string.ext_perm_cookies)
+    "management" -> stringResource(R.string.ext_perm_management)
+    "privacy" -> stringResource(R.string.ext_perm_privacy)
+    "contextMenus", "menus" -> stringResource(R.string.ext_perm_contextmenus)
+    else -> perm
 }
 

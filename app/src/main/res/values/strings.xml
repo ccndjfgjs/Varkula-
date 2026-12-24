@@ -394,4 +394,22 @@
     <string name="browser_ext_err_canceled">Установка отменена</string>
     <string name="browser_ext_err_incompatible">Расширение несовместимо</string>
     <string name="browser_ext_err_other">Неизвестная ошибка</string>
+    <string name="ext_install_title">Установить «%1$s»?</string>
+    <string name="ext_install_update_title">«%1$s» запрашивает новые права</string>
+    <string name="ext_install_permissions">Права</string>
+    <string name="ext_install_origins">Доступ к сайтам</string>
+    <string name="ext_install_allow">Установить</string>
+    <string name="ext_install_deny">Отмена</string>
+    <string name="ext_perm_tabs">Доступ к вкладкам</string>
+    <string name="ext_perm_storage">Хранилище данных</string>
+    <string name="ext_perm_bookmarks">Закладки</string>
+    <string name="ext_perm_notifications">Уведомления</string>
+    <string name="ext_perm_clipboard">Буфер обмена</string>
+    <string name="ext_perm_downloads">Загрузки</string>
+    <string name="ext_perm_webrequest">Наблюдение и изменение сетевых запросов</string>
+    <string name="ext_perm_alarms">Таймеры</string>
+    <string name="ext_perm_cookies">Cookie</string>
+    <string name="ext_perm_management">Управление расширениями</string>
+    <string name="ext_perm_privacy">Настройки приватности</string>
+    <string name="ext_perm_contextmenus">Контекстные меню</string>
 </resources>
