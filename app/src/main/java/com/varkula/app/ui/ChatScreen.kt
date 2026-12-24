@@ -19,7 +19,9 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -28,8 +30,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -83,16 +87,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import android.net.Uri
 import com.varkula.app.agent.ApprovalRequest
+import com.varkula.app.agent.ContextKind
+import com.varkula.app.agent.ContextSnapshot
+import com.varkula.app.agent.contextGrowth
+import com.varkula.app.agent.formatExactTokens
+import com.varkula.app.agent.formatTokenCount
 import com.varkula.app.model.AnswerStatus
 import com.varkula.app.model.AppState
 import com.varkula.app.model.AutonomyMode
@@ -135,9 +151,12 @@ fun ChatScreen(
     fun setInput(value: String) = vm.setDraft(draftKey, value)
 
     var modelDialog by rememberSaveable { mutableStateOf(false) }
+    var contextDialog by rememberSaveable { mutableStateOf(false) }
     var uris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var attachMenu by remember { mutableStateOf(false) }
     var memoryDialog by remember { mutableStateOf(false) }
+    val searchOnText = stringResource(R.string.search_via_browser_on)
+    val searchOffText = stringResource(R.string.search_via_browser_off)
     val snackbar = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
 
@@ -176,6 +195,7 @@ fun ChatScreen(
     val feed = remember(chat?.messages) { buildFeed(chat?.messages.orEmpty()) }
     val lastMessageId = chat?.messages?.lastOrNull()?.id
     val contextFrom = chat?.contextFromIndex ?: 0
+    val snapshot = remember(state, chat) { vm.contextSnapshot(chat?.id) }
     val trailingDivider = contextFrom > 0 && chat != null && contextFrom >= chat.messages.size
     val listItems = feed.size + (if (trailingDivider) 1 else 0) + (if (pending != null) 1 else 0)
     LaunchedEffect(count, pending) {
@@ -201,6 +221,14 @@ fun ChatScreen(
         )
     }
 
+    if (contextDialog) {
+        ContextUsageDialog(
+            snapshot = snapshot,
+            history = chat?.contextHistory.orEmpty(),
+            onDismiss = { contextDialog = false },
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -209,6 +237,9 @@ fun ChatScreen(
                     if (onMenu != null) {
                         IconButton(onClick = onMenu) { Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back)) }
                     }
+                },
+                actions = {
+                    ContextRing(snapshot = snapshot, onClick = { contextDialog = true })
                 },
             )
         },
@@ -362,6 +393,30 @@ fun ChatScreen(
                         }
                     }
                 }
+                // Круглый переключатель поиска через браузер — под полем ввода.
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SearchViaBrowserButton(
+                        active = state.settings.searchViaBrowser,
+                        onToggle = {
+                            val next = !state.settings.searchViaBrowser
+                            vm.updateSettings { it.copy(searchViaBrowser = next) }
+                            vm.notice.value = if (next) searchOnText else searchOffText
+                        },
+                    )
+                    Text(
+                        stringResource(
+                            if (state.settings.searchViaBrowser) R.string.search_via_browser_button_on
+                            else R.string.search_via_browser_button_off
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (state.settings.searchViaBrowser) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 // Нижняя панель у поля ввода: три колонки — модель, рассуждение, режим.
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -461,7 +516,10 @@ fun ChatScreen(
                                     canRetry = !busy && item.message.id == lastMessageId && item.message.status != AnswerStatus.COMPLETE,
                                     onRetry = { vm.retryAnswer() },
                                 )
-                                is FeedItem.Actions -> ActionsBlock(item.calls)
+                                is FeedItem.Actions -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    item.thinking?.let { ReasoningBlock(it) }
+                                    ActionsBlock(item.calls)
+                                }
                             }
                         }
                     }
@@ -469,6 +527,308 @@ fun ChatScreen(
                     pending?.let { req ->
                         item { ApprovalCard(req) { yes -> vm.approve(yes) } }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** Круглая кнопка у поля ввода: включает поиск в интернете через встроенный браузер. */
+@Composable
+private fun SearchViaBrowserButton(active: Boolean, onToggle: () -> Unit) {
+    val bg = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+    val fg = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+    val outline = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    Box(
+        modifier = Modifier
+            .padding(horizontal = 2.dp)
+            .size(42.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .border(1.dp, outline, CircleShape)
+            .clickable(onClick = onToggle),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Default.Public,
+            contentDescription = stringResource(
+                if (active) R.string.search_via_browser_button_on else R.string.search_via_browser_button_off
+            ),
+            tint = fg,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+/** Сворачиваемый блок размышлений модели — как «Действия: N», по умолчанию свёрнут. */
+@Composable
+private fun ReasoningBlock(thinking: String) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    stringResource(R.string.reasoning_block_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (expanded) {
+                Text(
+                    thinking,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 300.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** Кружок занятого контекста в шапке чата: кольцо прогресса и короткое число токенов. */
+@Composable
+private fun ContextRing(snapshot: ContextSnapshot, onClick: () -> Unit) {
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    val progress = MaterialTheme.colorScheme.primary
+    val fraction = if (snapshot.limit > 0) (snapshot.total.toFloat() / snapshot.limit).coerceIn(0f, 1f) else 0f
+    Row(
+        modifier = Modifier
+            .padding(end = 6.dp)
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Canvas(Modifier.size(22.dp)) {
+            val stroke = 2.5.dp.toPx()
+            val inset = stroke / 2f
+            val arcSize = Size(size.width - stroke, size.height - stroke)
+            drawArc(
+                color = track,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+            if (fraction > 0f) {
+                drawArc(
+                    color = progress,
+                    startAngle = -90f,
+                    sweepAngle = 360f * fraction,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+            }
+        }
+        Text(
+            formatTokenCount(snapshot.total),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Цвет категории контекста — общий для плиток и списка «Сессия». */
+private fun contextKindColor(kind: ContextKind): Color = when (kind) {
+    ContextKind.SYSTEM -> Color(0xFF22D3EE)
+    ContextKind.TOOLS -> Color(0xFFF59E0B)
+    ContextKind.USER -> Color(0xFF60A5FA)
+    ContextKind.ASSISTANT -> Color(0xFF34D399)
+    ContextKind.TOOL_RESULTS -> Color(0xFFA78BFA)
+    ContextKind.THINKING -> Color(0xFFF472B6)
+    ContextKind.ATTACHMENTS -> Color(0xFF94A3B8)
+}
+
+@StringRes
+private fun contextKindLabelRes(kind: ContextKind): Int = when (kind) {
+    ContextKind.SYSTEM -> R.string.context_kind_system
+    ContextKind.TOOLS -> R.string.context_kind_tools
+    ContextKind.USER -> R.string.context_kind_user
+    ContextKind.ASSISTANT -> R.string.context_kind_assistant
+    ContextKind.TOOL_RESULTS -> R.string.context_kind_tool_results
+    ContextKind.THINKING -> R.string.context_kind_thinking
+    ContextKind.ATTACHMENTS -> R.string.context_kind_attachments
+}
+
+/** Панель «Занято контекста» по нажатию на кружок в шапке: плитки, график роста и разбивка сессии. */
+@Composable
+private fun ContextUsageDialog(snapshot: ContextSnapshot, history: List<Int>, onDismiss: () -> Unit) {
+    val growth = remember(history) { contextGrowth(history) }
+    val total = snapshot.total.coerceAtLeast(1)
+    val slices = remember(snapshot) { snapshot.slices.filter { it.tokens > 0 }.sortedByDescending { it.tokens } }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 4.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(stringResource(R.string.context_used_title), style = MaterialTheme.typography.titleLarge)
+                Text(
+                    stringResource(
+                        R.string.context_used_line,
+                        formatExactTokens(snapshot.total),
+                        formatExactTokens(snapshot.limit),
+                        snapshot.percent,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (snapshot.percent > 100) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                // Плитки «Занято контекста»: доля каждой части от всего контекста.
+                slices.chunked(3).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { s ->
+                            val pct = (s.tokens * 100.0 / total).toInt()
+                            val color = contextKindColor(s.kind)
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 74.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(color.copy(alpha = 0.22f))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("$pct%", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    stringResource(contextKindLabelRes(s.kind)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+
+                Text(stringResource(R.string.context_added_title), style = MaterialTheme.typography.titleMedium)
+                if (growth.points.isEmpty()) {
+                    Text(
+                        stringResource(R.string.context_no_history),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    val maxVal = growth.points.maxOrNull()?.coerceAtLeast(1) ?: 1
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(96.dp),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        growth.points.forEach { v ->
+                            val frac = (v.toFloat() / maxVal).coerceIn(0.04f, 1f)
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(frac)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)),
+                            )
+                        }
+                    }
+                    val offset = (history.size - growth.points.size).coerceAtLeast(0)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "#${offset + 1} · ${formatTokenCount(growth.points.first())}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (growth.peakDelta > 0) {
+                            Text(
+                                stringResource(R.string.context_peak, formatTokenCount(growth.peakDelta)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(end = 10.dp),
+                            )
+                        }
+                        Text(
+                            "#${offset + growth.points.size} · ${formatTokenCount(growth.points.last())}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                Text(stringResource(R.string.context_session_title), style = MaterialTheme.typography.titleMedium)
+                slices.forEach { s ->
+                    val pct = s.tokens * 100 / total
+                    val color = contextKindColor(s.kind)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+                            Text(
+                                stringResource(contextKindLabelRes(s.kind)),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(formatTokenCount(s.tokens), style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                "$pct%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.width(40.dp),
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth((s.tokens.toFloat() / total).coerceIn(0f, 1f))
+                                    .fillMaxHeight()
+                                    .background(color),
+                            )
+                        }
+                    }
+                }
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.context_close)) }
                 }
             }
         }
@@ -485,10 +845,10 @@ private fun PanelCell(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(50))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 5.dp),
     ) {
         Text(
             label,
@@ -578,6 +938,7 @@ private fun AnswerMessage(
 ) {
     val clipboard = LocalClipboardManager.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        m.thinking?.takeIf { it.isNotBlank() }?.let { ReasoningBlock(it) }
         if (m.isError) {
             Text(m.text, color = MaterialTheme.colorScheme.error)
         } else if (m.text.isNotBlank()) {

@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -94,10 +95,11 @@ class LlmClient(private val encodeImage: (Attachment) -> String, context: Contex
         tools: List<ToolSpec>,
         reasoning: ReasoningLevel,
         onDelta: (String) -> Unit = {},
+        onThinking: (String) -> Unit = {},
     ): LlmReply = withContext(Dispatchers.IO) {
         when (p.protocol) {
-            Protocol.OPENAI_COMPATIBLE -> openAi(p, system, messages, tools, reasoning, onDelta)
-            Protocol.ANTHROPIC -> anthropic(p, system, messages, tools, reasoning, onDelta)
+            Protocol.OPENAI_COMPATIBLE -> openAi(p, system, messages, tools, reasoning, onDelta, onThinking)
+            Protocol.ANTHROPIC -> anthropic(p, system, messages, tools, reasoning, onDelta, onThinking)
         }
     }
 
@@ -152,6 +154,7 @@ class LlmClient(private val encodeImage: (Attachment) -> String, context: Contex
         tools: List<ToolSpec>,
         reasoning: ReasoningLevel,
         onDelta: (String) -> Unit,
+        onThinking: (String) -> Unit,
     ): LlmReply {
         val sendImages = imagesToSend(msgs)
         val messages = buildJsonArray {
@@ -235,7 +238,7 @@ class LlmClient(private val encodeImage: (Attachment) -> String, context: Contex
             "${p.baseUrl.trimEnd('/')}/chat/completions",
             mapOf("Authorization" to "Bearer ${p.apiKey}"),
             body,
-        ) { lines -> accumulateOpenAi(lines, onDelta) }
+        ) { lines -> accumulateOpenAi(lines, onThinking = onThinking, onDelta = onDelta) }
     }
 
     // ---------- Anthropic (Claude) ----------
@@ -247,6 +250,7 @@ class LlmClient(private val encodeImage: (Attachment) -> String, context: Contex
         tools: List<ToolSpec>,
         reasoning: ReasoningLevel,
         onDelta: (String) -> Unit,
+        onThinking: (String) -> Unit,
     ): LlmReply {
         val budget = when (reasoning) {
             ReasoningLevel.OFF -> 0
@@ -362,6 +366,7 @@ class LlmClient(private val encodeImage: (Attachment) -> String, context: Contex
                 lines,
                 streamError = { l10n.getString(R.string.api_stream_error_anthropic, it) },
                 onDelta = onDelta,
+                onThinking = onThinking,
             )
         }
     }
@@ -399,19 +404,49 @@ private class PartialCall {
     val args = StringBuilder()
 }
 
-/** Собирает ответ OpenAI-совместимого потока: текст отдаётся через onDelta, вызовы инструментов — по частям. */
-internal fun accumulateOpenAi(lines: Sequence<String>, onDelta: (String) -> Unit): LlmReply {
+/** Строковое значение JSON-поля или null (не падает, если поле — объект или массив). */
+private fun JsonElement?.textOrNull(): String? = (this as? JsonPrimitive)?.contentOrNull
+
+/**
+ * Собирает ответ OpenAI-совместимого потока: видимый текст отдаётся через onDelta,
+ * рассуждения (reasoning_content / reasoning / thinking и текст внутри ...) — через onThinking,
+ * вызовы инструментов — по частям.
+ */
+internal fun accumulateOpenAi(
+    lines: Sequence<String>,
+    onThinking: (String) -> Unit = {},
+    onDelta: (String) -> Unit,
+): LlmReply {
     val text = StringBuilder()
+    val reasoning = StringBuilder()
+    val splitter = ThinkSplitter(
+        onAnswer = { piece ->
+            if (piece.isNotEmpty()) {
+                text.append(piece)
+                onDelta(piece)
+            }
+        },
+        onThinking = { piece ->
+            if (piece.isNotEmpty()) {
+                reasoning.append(piece)
+                onThinking(piece)
+            }
+        },
+    )
     val partial = TreeMap<Int, PartialCall>()
     for (ev in parseSse(lines)) {
         if (ev.data == "[DONE]") break
         val chunk = runCatching { Json.parseToJsonElement(ev.data).jsonObject }.getOrNull() ?: continue
         val delta = chunk["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("delta")?.jsonObject ?: continue
-        val piece = delta["content"]?.jsonPrimitive?.contentOrNull
-        if (!piece.isNullOrEmpty()) {
-            text.append(piece)
-            onDelta(piece)
+        val reasoningPiece = delta["reasoning_content"].textOrNull()
+            ?: delta["reasoning"].textOrNull()
+            ?: delta["thinking"].textOrNull()
+        if (!reasoningPiece.isNullOrEmpty()) {
+            reasoning.append(reasoningPiece)
+            onThinking(reasoningPiece)
         }
+        val piece = delta["content"].textOrNull()
+        if (!piece.isNullOrEmpty()) splitter.feed(piece)
         delta["tool_calls"]?.jsonArray?.forEach { el ->
             val o = el.jsonObject
             val p = partial.getOrPut(o["index"]?.jsonPrimitive?.intOrNull ?: 0) { PartialCall() }
@@ -422,8 +457,9 @@ internal fun accumulateOpenAi(lines: Sequence<String>, onDelta: (String) -> Unit
             }
         }
     }
+    splitter.finish()
     val calls = partial.values.map { ToolCall(it.id.ifBlank { newId() }, it.name, it.args.toString().ifBlank { "{}" }) }
-    return LlmReply(text.toString(), calls)
+    return LlmReply(text.toString(), calls, reasoning.toString().takeIf { it.isNotBlank() })
 }
 
 private class AnthropicBlock(val type: String, val id: String, val name: String) {
@@ -437,6 +473,7 @@ private class AnthropicBlock(val type: String, val id: String, val name: String)
 internal fun accumulateAnthropic(
     lines: Sequence<String>,
     streamError: (String) -> String = { "Ошибка потока Anthropic: $it" },
+    onThinking: (String) -> Unit = {},
     onDelta: (String) -> Unit,
 ): LlmReply {
     val blocks = TreeMap<Int, AnthropicBlock>()
@@ -463,7 +500,10 @@ internal fun accumulateAnthropic(
                         onDelta(it)
                     }
                     "input_json_delta" -> d["partial_json"]?.jsonPrimitive?.contentOrNull?.let { b.json.append(it) }
-                    "thinking_delta" -> d["thinking"]?.jsonPrimitive?.contentOrNull?.let { b.thinking.append(it) }
+                    "thinking_delta" -> d["thinking"]?.jsonPrimitive?.contentOrNull?.let {
+                        b.thinking.append(it)
+                        onThinking(it)
+                    }
                     "signature_delta" -> d["signature"]?.jsonPrimitive?.contentOrNull?.let { b.signature = it }
                 }
             }

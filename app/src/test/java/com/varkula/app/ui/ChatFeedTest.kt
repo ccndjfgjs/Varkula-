@@ -71,6 +71,16 @@ class ChatFeedTest {
     }
 
     @Test
+    fun actionsKeepAssistantThinking() {
+        val msgs = listOf(
+            ChatMessage(role = Role.ASSISTANT, text = "", thinking = "сначала посмотрю сайт", toolCalls = listOf(call)),
+            ChatMessage(role = Role.TOOL, text = "ok", toolCallId = "c1"),
+        )
+        val actions = buildFeed(msgs).single() as FeedItem.Actions
+        assertEquals("сначала посмотрю сайт", actions.thinking)
+    }
+
+    @Test
     fun partialAnswerStaysInFeedWithStatus() {
         val msgs = listOf(
             ChatMessage(role = Role.USER, text = "Расскажи"),

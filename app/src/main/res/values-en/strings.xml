@@ -444,4 +444,26 @@
     <string name="autonomy_short_auto">Auto</string>
     <string name="my_presets">My presets</string>
     <string name="builtin_presets">Built-in</string>
+    <string name="search_via_browser_on">Search via browser on — the agent searches in the built-in Firefox</string>
+    <string name="search_via_browser_off">Search via browser off — the agent searches directly</string>
+    <string name="search_via_browser_button_on">Search via browser is on</string>
+    <string name="search_via_browser_button_off">Search via browser is off</string>
+    <string name="reasoning_block_title">Reasoning</string>
+    <string name="context_used_title">Context used</string>
+    <string name="context_used_line">%1$s of %2$s · %3$d%%</string>
+    <string name="context_added_title">Added over time</string>
+    <string name="context_no_history">Empty for now — history appears after the first request</string>
+    <string name="context_peak">max +%1$s</string>
+    <string name="context_session_title">Session</string>
+    <string name="context_close">Close</string>
+    <string name="context_kind_system">System</string>
+    <string name="context_kind_tools">Tools</string>
+    <string name="context_kind_user">User</string>
+    <string name="context_kind_assistant">Answers</string>
+    <string name="context_kind_tool_results">Results</string>
+    <string name="context_kind_thinking">Thinking</string>
+    <string name="context_kind_attachments">Attachments</string>
+    <string name="context_limit_title">Context limit</string>
+    <string name="context_limit_desc">Automatic for the model: %1$s. You can enter your own token count; 0 means use the reference.</string>
+    <string name="context_limit_label">Limit in tokens (0 — automatic)</string>
 </resources>

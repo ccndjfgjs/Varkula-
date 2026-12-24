@@ -28,7 +28,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import okhttp3.OkHttpClient
 import java.io.File
-import java.time.LocalDate
 
 /** Запрос на подтверждение действия; пользователь отвечает через [AgentRunner.resolve]. */
 data class ApprovalRequest(
@@ -101,15 +100,23 @@ class AgentRunner(
                 val provider = s.providers.firstOrNull { it.id == s.settings.activeProviderId }
                     ?: throw IllegalStateException(l10n.getString(R.string.error_no_provider))
 
-                // Пустое сообщение-заглушка показывает ответ по мере поступления.
+                // История размера контекста для панели «Добавлено со временем»: оценка до отправки запроса.
+                val snapshot = buildContextSnapshot(s, chat, tools.map { it.spec })
+                val history = (chat.contextHistory + snapshot.total).takeLast(CONTEXT_HISTORY_LIMIT)
+                store.update { st ->
+                    st.copy(chats = st.chats.map { c -> if (c.id == chatId) c.copy(contextHistory = history) else c })
+                }
+
+                // Пустое сообщение-заглушка показывает ответ и размышления по мере поступления.
                 val streamId = newId()
                 append(chatId, ChatMessage(id = streamId, role = Role.ASSISTANT, text = ""))
                 val streamed = StringBuilder()
+                val streamedThinking = StringBuilder()
                 var lastPreview = 0L
                 val reply = try {
                     llm.complete(
                         p = provider,
-                        system = systemPrompt(s, project, chat),
+                        system = buildSystemPrompt(s, project, chat),
                         messages = chat.messages.drop(chat.contextFromIndex.coerceAtMost(chat.messages.size)),
                         tools = tools.map { it.spec },
                         reasoning = s.settings.reasoning,
@@ -119,21 +126,32 @@ class AgentRunner(
                             if (now - lastPreview >= PREVIEW_INTERVAL_MS) {
                                 lastPreview = now
                                 val text = streamed.toString()
-                                store.preview { st -> editMessage(st, chatId, streamId) { it.copy(text = text) } }
+                                val thinking = streamedThinking.toString()
+                                store.preview { st -> editMessage(st, chatId, streamId) { it.copy(text = text, thinking = thinking) } }
+                            }
+                        },
+                        onThinking = { piece ->
+                            streamedThinking.append(piece)
+                            val now = System.currentTimeMillis()
+                            if (now - lastPreview >= PREVIEW_INTERVAL_MS) {
+                                lastPreview = now
+                                val text = streamed.toString()
+                                val thinking = streamedThinking.toString()
+                                store.preview { st -> editMessage(st, chatId, streamId) { it.copy(text = text, thinking = thinking) } }
                             }
                         },
                     )
                 } catch (e: CancellationException) {
-                    // Остановлено пользователем: частичный текст остаётся видимым до нового ответа.
-                    keepInterrupted(chatId, streamId, streamed.toString(), AnswerStatus.STOPPED, null)
+                    // Остановлено пользователем: частичный текст и размышления остаются видимыми до нового ответа.
+                    keepInterrupted(chatId, streamId, streamed.toString(), streamedThinking.toString(), AnswerStatus.STOPPED, null)
                     throw e
                 } catch (e: Exception) {
                     // Обрыв во время остановки (запрос отменён) — это остановка, а не сетевая ошибка.
                     if (!currentCoroutineContext().isActive) {
-                        keepInterrupted(chatId, streamId, streamed.toString(), AnswerStatus.STOPPED, null)
+                        keepInterrupted(chatId, streamId, streamed.toString(), streamedThinking.toString(), AnswerStatus.STOPPED, null)
                         throw CancellationException("Остановлено пользователем", e)
                     }
-                    keepInterrupted(chatId, streamId, streamed.toString(), AnswerStatus.INTERRUPTED, e.message ?: unknownError())
+                    keepInterrupted(chatId, streamId, streamed.toString(), streamedThinking.toString(), AnswerStatus.INTERRUPTED, e.message ?: unknownError())
                     return null
                 }
                 val final = if (reply.text.isNotBlank() || reply.toolCalls.isNotEmpty()) {
@@ -142,7 +160,8 @@ class AgentRunner(
                         role = Role.ASSISTANT,
                         text = reply.text,
                         toolCalls = reply.toolCalls,
-                        thinking = reply.thinking,
+                        thinking = reply.thinking?.takeIf { it.isNotBlank() }
+                            ?: streamedThinking.toString().takeIf { it.isNotBlank() },
                         thinkingSignature = reply.thinkingSignature,
                     )
                 } else {
@@ -193,12 +212,26 @@ class AgentRunner(
         return answer
     }
 
-    /** Оставляет пузырь ответа с частичным текстом и пометкой обрыва или остановки. */
-    private fun keepInterrupted(chatId: String, id: String, partial: String, status: AnswerStatus, error: String?) {
+    /** Оставляет пузырь ответа с частичным текстом, размышлениями и пометкой обрыва или остановки. */
+    private fun keepInterrupted(
+        chatId: String,
+        id: String,
+        partial: String,
+        thinking: String,
+        status: AnswerStatus,
+        error: String?,
+    ) {
         replaceMessage(
             chatId,
             id,
-            ChatMessage(id = id, role = Role.ASSISTANT, text = partial, status = status, errorText = error),
+            ChatMessage(
+                id = id,
+                role = Role.ASSISTANT,
+                text = partial,
+                thinking = thinking.takeIf { it.isNotBlank() },
+                status = status,
+                errorText = error,
+            ),
         )
     }
 
@@ -272,54 +305,6 @@ class AgentRunner(
         s.copy(chats = s.chats.map { c ->
             if (c.id != chatId) c else c.copy(messages = c.messages.map { if (it.id == id) transform(it) else it })
         })
-
-    private fun systemPrompt(s: AppState, project: Project?, chat: Chat): String = buildString {
-        appendLine("Ты — агент в приложении Varkula на Android. Отвечай на языке пользователя, кратко и по делу.")
-        appendLine("Сегодня: ${LocalDate.now()}.")
-        appendLine("Режим работы: ${s.settings.autonomy.label} — ${s.settings.autonomy.description}.")
-        appendLine(
-            "У тебя есть инструменты для файлов, памяти, навыков и браузера. " +
-                "Записывай в память устойчивые факты о пользователе и проекте (memory_add). " +
-                "Создавай навык (skill_create), когда одна и та же процедура повторяется."
-        )
-        appendLine(
-            "Если пользователь просит открыть сайт, посмотреть страницу или что-то нажать — вызови browser_open, затем browser_read; " +
-                "не отвечай по памяти. Для свежих сведений сначала вызови web_search, затем web_fetch нужной страницы."
-        )
-        project?.let { p ->
-            if (p.instructions.isNotBlank()) {
-                appendLine()
-                appendLine("Инструкции проекта «${p.name}»:")
-                appendLine(p.instructions)
-            }
-        }
-        val skills = s.skills.filter { it.enabled && (project == null || it.id in project.skillIds) }
-        if (skills.isNotEmpty()) {
-            appendLine()
-            appendLine("Доступные навыки:")
-            skills.forEach { appendLine("- ${it.name}: ${it.description}\n  ${it.instructions}") }
-        }
-        // Навыки, вызванные через «@» в последнем сообщении пользователя, действуют на этот ход.
-        val invoked = (chat.messages.lastOrNull { it.role == Role.USER }?.skillIds).orEmpty()
-            .mapNotNull { id -> s.skills.firstOrNull { it.id == id } }
-        if (invoked.isNotEmpty()) {
-            appendLine()
-            appendLine("Пользователь явно вызвал навыки для этого сообщения:")
-            invoked.forEach { appendLine("- ${it.name}:\n  ${it.instructions}") }
-        }
-        // Базы проекта подключаются внутри проекта; любые другие базы — только если выбраны для этого чата.
-        val bases = s.memoryBases.filter {
-            it.id in (project?.memoryBaseIds).orEmpty() || it.id in chat.contextBaseIds
-        }
-        if (bases.isNotEmpty()) {
-            appendLine()
-            appendLine("Память:")
-            bases.forEach { b ->
-                appendLine("[${b.name}]")
-                b.facts.takeLast(200).forEach { appendLine("- ${it.text}") }
-            }
-        }
-    }.take(30_000)
 
     companion object {
         const val MAX_STEPS = 25

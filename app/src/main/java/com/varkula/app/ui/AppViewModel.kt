@@ -11,6 +11,8 @@ import androidx.lifecycle.viewModelScope
 import com.varkula.app.agent.ApprovalRequest
 import com.varkula.app.browser.BrowserController
 import com.varkula.app.agent.AgentRunner
+import com.varkula.app.agent.ContextSnapshot
+import com.varkula.app.agent.buildContextSnapshot
 import com.varkula.app.agent.buildTools
 import com.varkula.app.agent.canRetry
 import com.varkula.app.agent.dropLastInterrupted
@@ -69,10 +71,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Браузер Firefox: общий для агента и пользователя, с перехватом управления. */
     val browser = BrowserController(app)
 
+    /** Инструменты агента одни на всё приложение: их схемы нужны и для расчёта занятого контекста. */
+    private val tools = buildTools()
+
     private val runner = AgentRunner(
         store = store,
         llm = LlmClient({ att -> encodeImage(File(att.path), errorMessage = str(R.string.image_read_failed)) }, app),
-        tools = buildTools(),
+        tools = tools,
         http = OkHttpClient(),
         workspaceRoot = workspaceRoot,
         openUrl = { url ->
@@ -81,6 +86,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         browser = browser,
         appContext = app,
     )
+
+    /** Снимок занятого контекста для кольца в шапке чата и панели «Занято контекста». */
+    fun contextSnapshot(chatId: String?): ContextSnapshot =
+        buildContextSnapshot(state.value, state.value.chats.firstOrNull { it.id == chatId }, tools.map { it.spec })
 
     /** true с момента отправки (включая подготовку вложений) и до конца хода агента. */
     private val _busy = MutableStateFlow(false)

@@ -100,4 +100,89 @@ class SseAndStreamTest {
         assertTrue(reply.toolCalls.isEmpty())
         assertNull(reply.thinking)
     }
+
+    @Test
+    fun openAi_reasoningContentGoesToThinkingNotToAnswer() {
+        val lines = """
+            data: {"choices":[{"delta":{"reasoning_content":"Ду"}}]}
+
+            data: {"choices":[{"delta":{"reasoning_content":"маю"}}]}
+
+            data: {"choices":[{"delta":{"content":"От"}}]}
+
+            data: {"choices":[{"delta":{"content":"вет"}}]}
+
+            data: [DONE]
+
+        """.trimIndent().lines().asSequence()
+        val deltas = mutableListOf<String>()
+        val thoughts = mutableListOf<String>()
+        val reply = accumulateOpenAi(lines, onThinking = { thoughts += it }) { deltas += it }
+
+        assertEquals("Ответ", reply.text)
+        assertEquals("Думаю", reply.thinking)
+        assertEquals(listOf("От", "вет"), deltas)
+        assertEquals(listOf("Ду", "маю"), thoughts)
+    }
+
+    @Test
+    fun openAi_reasoningAliasIsAlsoCaptured() {
+        val lines = """
+            data: {"choices":[{"delta":{"reasoning":"мысль"}}]}
+
+            data: {"choices":[{"delta":{"content":"Готово"}}]}
+
+            data: [DONE]
+
+        """.trimIndent().lines().asSequence()
+        val reply = accumulateOpenAi(lines) {}
+        assertEquals("Готово", reply.text)
+        assertEquals("мысль", reply.thinking)
+    }
+
+    @Test
+    fun openAi_thinkTagsInContentAreSplitWithoutLeakingIntoAnswer() {
+        val lines = """
+            data: {"choices":[{"delta":{"content":"<thi"}}]}
+
+            data: {"choices":[{"delta":{"content":"nk>секрет</th"}}]}
+
+            data: {"choices":[{"delta":{"content":"ink>Ответ"}}]}
+
+            data: [DONE]
+
+        """.trimIndent().lines().asSequence()
+        val deltas = mutableListOf<String>()
+        val thoughts = mutableListOf<String>()
+        val reply = accumulateOpenAi(lines, onThinking = { thoughts += it }) { deltas += it }
+
+        assertEquals("Ответ", reply.text)
+        assertEquals(listOf("Ответ"), deltas)
+        assertEquals("секрет", reply.thinking)
+        assertEquals("секрет", thoughts.joinToString(""))
+    }
+
+    @Test
+    fun anthropic_thinkingDeltasGoToOnThinking() {
+        val lines = """
+            data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}
+
+            data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Ду"}}
+
+            data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"маю"}}
+
+            data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}
+
+            data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Ответ"}}
+
+        """.trimIndent().lines().asSequence()
+        val deltas = mutableListOf<String>()
+        val thoughts = mutableListOf<String>()
+        val reply = accumulateAnthropic(lines, onThinking = { thoughts += it }) { deltas += it }
+
+        assertEquals("Ответ", reply.text)
+        assertEquals("Думаю", reply.thinking)
+        assertEquals(listOf("Ответ"), deltas)
+        assertEquals(listOf("Ду", "маю"), thoughts)
+    }
 }

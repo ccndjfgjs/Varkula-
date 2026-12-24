@@ -258,12 +258,19 @@ fun buildTools(): List<Tool> = listOf(
     },
 
     tool(
-        "web_search", "Поиск в интернете: вернуть найденные страницы с адресами и выдержками.", Risk.READ,
+        "web_search",
+        "Поиск в интернете: вернуть найденные страницы с адресами и выдержками. " +
+            "Если в чате включена кнопка поиска через браузер — выполняется во встроенном браузере Firefox.",
+        Risk.READ,
         schema(Triple("query", "string", "Поисковый запрос"), required = listOf("query")),
     ) { a, c ->
         val q = a.str("query").trim()
         require(q.isNotEmpty()) { "Пустой поисковый запрос" }
-        withContext(Dispatchers.IO) { searchWeb(c.http, q) }
+        if (c.store.state.value.settings.searchViaBrowser) {
+            c.browser.agentSearch(q)
+        } else {
+            withContext(Dispatchers.IO) { searchWeb(c.http, q) }
+        }
     },
 
     tool(

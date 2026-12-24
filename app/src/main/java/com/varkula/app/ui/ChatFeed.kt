@@ -37,6 +37,8 @@ sealed interface FeedItem {
         val calls: List<ActionEntry>,
         override val firstIndex: Int,
         override val lastIndex: Int,
+        /** Размышления модели перед вызовом действий (если были) — показываются свёрнутым блоком. */
+        val thinking: String? = null,
     ) : FeedItem
 }
 
@@ -74,6 +76,7 @@ fun buildFeed(messages: List<ChatMessage>): List<FeedItem> {
                         calls = m.toolCalls.map { ActionEntry(it, results[it.id]) },
                         firstIndex = i,
                         lastIndex = (j - 1).coerceAtLeast(i),
+                        thinking = m.thinking?.takeIf { it.isNotBlank() },
                     )
                     i = j
                 }

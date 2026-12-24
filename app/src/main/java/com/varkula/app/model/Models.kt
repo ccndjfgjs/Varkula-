@@ -242,6 +242,8 @@ data class Chat(
     val contextFromIndex: Int = 0,
     /** Базы памяти, подключённые к этому чату вручную. */
     val contextBaseIds: List<String> = emptyList(),
+    /** История размера контекста (оценка в токенах) по каждому запросу к модели — для графика «Добавлено со временем». */
+    val contextHistory: List<Int> = emptyList(),
 )
 
 /** Движок озвучки ответов: системный TextToSpeech (на Android обычно Google) или облачный Google Cloud TTS. */
@@ -272,6 +274,10 @@ data class Settings(
     val uiLanguage: UiLanguage = UiLanguage.SYSTEM,
     /** Пользовательские пресеты провайдеров (добавленные человеком или агентом). */
     val userPresets: List<UserPreset> = emptyList(),
+    /** Поиск в интернете (web_search) выполняется через встроенный браузер, а не прямым HTTP-запросом. */
+    val searchViaBrowser: Boolean = false,
+    /** Лимит контекстного окна модели в токенах; 0 — определять автоматически по названию модели. */
+    val contextLimitOverride: Int = 0,
 )
 
 /** Всё состояние приложения; хранится в одном JSON-файле в приватной папке приложения. */

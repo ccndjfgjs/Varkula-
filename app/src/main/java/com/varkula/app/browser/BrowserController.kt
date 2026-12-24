@@ -22,6 +22,7 @@ import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebExtensionController
 import java.io.File
+import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -102,6 +103,9 @@ class BrowserController(private val app: Application) {
     // ── Закладки ───────────────────────────────────────────────────────────
     private var bookmarks: List<Bookmark> = emptyList()
     private var bookmarksLoaded = false
+
+    /** Вкладка, в которой идёт поиск через браузер (создаётся при первом поиске и переиспользуется). */
+    private var searchTabId: String? = null
 
     // ── Расширения ──────────────────────────────────────────────────────────
     private val uiLangTag: String by lazy {
@@ -552,6 +556,8 @@ class BrowserController(private val app: Application) {
         withContext(Dispatchers.Main) {
             tab.pageStop?.complete(Unit)
             tab.pageStop = stop
+            // Старый мост относится к прежней странице: новый подключится после её загрузки.
+            tab.portFlow.value = null
             tab.session.loadUri(url)
         }
         withTimeoutOrNull(PAGE_LIMIT_MS) { stop.await() }
@@ -559,6 +565,29 @@ class BrowserController(private val app: Application) {
         syncForSession(tab.session)
         saveTabs()
         return "Открыто: $url"
+    }
+
+    /**
+     * Поиск в интернете через встроенный браузер (кнопка «Поиск через браузер» в чате):
+     * открывает выдачу DuckDuckGo в отдельной агентской вкладке (создаётся при первом поиске
+     * и переиспользуется дальше) и возвращает прочитанный текст страницы агенту.
+     */
+    suspend fun agentSearch(query: String): String {
+        val url = "https://html.duckduckgo.com/html/?q=" + URLEncoder.encode(query, "UTF-8")
+        val tab = withContext(Dispatchers.Main) {
+            ensureStarted()
+            val existing = searchTabId?.let { id -> _tabs.value.firstOrNull { it.id == id && it.control.isAgent } }
+            val t = existing ?: createTab(BrowserOwnerStr.AGENT, about = "about:blank").also { nt ->
+                _tabs.value = _tabs.value + nt
+                searchTabId = nt.id
+            }
+            _activeTabId.value = t.id
+            syncAll()
+            saveTabs()
+            t
+        }
+        agentOpenIn(tab, url)
+        return read(tab.id)
     }
 
     /** Открыть URL вкладкой агента: с `newTab=true` или когда активная — пользовательская. */

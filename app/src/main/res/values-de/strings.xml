@@ -444,4 +444,26 @@
     <string name="autonomy_short_auto">Auto</string>
     <string name="my_presets">Meine Voreinstellungen</string>
     <string name="builtin_presets">Eingebaut</string>
+    <string name="search_via_browser_on">Suche über Browser an — der Agent sucht im integrierten Firefox</string>
+    <string name="search_via_browser_off">Suche über Browser aus — der Agent sucht direkt</string>
+    <string name="search_via_browser_button_on">Suche über Browser ist an</string>
+    <string name="search_via_browser_button_off">Suche über Browser ist aus</string>
+    <string name="reasoning_block_title">Überlegungen</string>
+    <string name="context_used_title">Kontext belegt</string>
+    <string name="context_used_line">%1$s von %2$s · %3$d%%</string>
+    <string name="context_added_title">Im Laufe der Zeit hinzugefügt</string>
+    <string name="context_no_history">Noch leer — der Verlauf erscheint nach der ersten Anfrage</string>
+    <string name="context_peak">max. +%1$s</string>
+    <string name="context_session_title">Sitzung</string>
+    <string name="context_close">Schließen</string>
+    <string name="context_kind_system">System</string>
+    <string name="context_kind_tools">Werkzeuge</string>
+    <string name="context_kind_user">Benutzer</string>
+    <string name="context_kind_assistant">Antworten</string>
+    <string name="context_kind_tool_results">Ergebnisse</string>
+    <string name="context_kind_thinking">Überlegungen</string>
+    <string name="context_kind_attachments">Anhänge</string>
+    <string name="context_limit_title">Kontextlimit</string>
+    <string name="context_limit_desc">Automatisch für das Modell: %1$s. Sie können eine eigene Tokenzahl eingeben; 0 bedeutet Referenz verwenden.</string>
+    <string name="context_limit_label">Limit in Tokens (0 — automatisch)</string>
 </resources>

@@ -444,4 +444,26 @@
     <string name="autonomy_short_auto">Авто</string>
     <string name="my_presets">Мои пресеты</string>
     <string name="builtin_presets">Встроенные</string>
+    <string name="search_via_browser_on">Поиск через браузер включён — агент ищет во встроенном Firefox</string>
+    <string name="search_via_browser_off">Поиск через браузер выключен — агент ищет напрямую</string>
+    <string name="search_via_browser_button_on">Поиск через браузер включён</string>
+    <string name="search_via_browser_button_off">Поиск через браузер выключен</string>
+    <string name="reasoning_block_title">Рассуждения</string>
+    <string name="context_used_title">Занято контекста</string>
+    <string name="context_used_line">%1$s из %2$s · %3$d%%</string>
+    <string name="context_added_title">Добавлено со временем</string>
+    <string name="context_no_history">Пока пусто — история появится после первого запроса</string>
+    <string name="context_peak">макс. +%1$s</string>
+    <string name="context_session_title">Сессия</string>
+    <string name="context_close">Закрыть</string>
+    <string name="context_kind_system">Система</string>
+    <string name="context_kind_tools">Инструменты</string>
+    <string name="context_kind_user">Пользователь</string>
+    <string name="context_kind_assistant">Ответы</string>
+    <string name="context_kind_tool_results">Результаты</string>
+    <string name="context_kind_thinking">Размышления</string>
+    <string name="context_kind_attachments">Вложения</string>
+    <string name="context_limit_title">Лимит контекста</string>
+    <string name="context_limit_desc">Автоматически по модели: %1$s. Можно вписать своё число токенов; 0 — брать из справочника.</string>
+    <string name="context_limit_label">Лимит в токенах (0 — автоматически)</string>
 </resources>

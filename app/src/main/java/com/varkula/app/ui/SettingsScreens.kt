@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -71,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +82,8 @@ import kotlin.coroutines.cancellation.CancellationException
 import androidx.annotation.StringRes
 import com.varkula.app.R
 import androidx.compose.ui.res.stringResource
+import com.varkula.app.agent.defaultContextLimit
+import com.varkula.app.agent.formatExactTokens
 import com.varkula.app.i18n.AppLocale
 import com.varkula.app.i18n.UiLanguage
 import com.varkula.app.model.AppState
@@ -642,6 +646,7 @@ fun SettingsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = nu
     val ctx = LocalContext.current
     ScreenScaffold(stringResource(R.string.nav_settings), onMenu, scroll = true) {
         GeneralFolderCard(vm, state)
+        ContextLimitCard(vm, state)
         UpdateCard(vm)
         AppCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -751,6 +756,34 @@ private fun GeneralFolderCard(vm: AppViewModel, state: AppState) {
                 TextButton(onClick = { vm.updateSettings { it.copy(generalFolderUri = null) } }) { Text(stringResource(R.string.reset)) }
             }
         }
+    }
+}
+
+/** Ручной лимит контекстного окна: 0 — брать из справочника по названию активной модели. */
+@Composable
+private fun ContextLimitCard(vm: AppViewModel, state: AppState) {
+    val provider = state.providers.firstOrNull { it.id == state.settings.activeProviderId } ?: state.providers.firstOrNull()
+    val model = provider?.model.orEmpty()
+    val autoLimit = defaultContextLimit(model)
+    val override = state.settings.contextLimitOverride
+    AppCard {
+        Text(stringResource(R.string.context_limit_title), style = MaterialTheme.typography.titleMedium)
+        Text(
+            stringResource(R.string.context_limit_desc, formatExactTokens(autoLimit)),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+            value = if (override > 0) override.toString() else "",
+            onValueChange = { v ->
+                val digits = v.filter { it.isDigit() }.take(9)
+                vm.updateSettings { it.copy(contextLimitOverride = digits.toIntOrNull() ?: 0) }
+            },
+            label = { Text(stringResource(R.string.context_limit_label)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
