@@ -22,9 +22,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.varkula.app.agent.formatTokenCount
 import com.varkula.app.model.ProviderConfig
-import com.varkula.app.net.fetchModels
+import com.varkula.app.net.fetchModelCatalog
 import com.varkula.app.R
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -34,13 +36,14 @@ import androidx.compose.ui.res.stringResource
 fun ModelSwitchDialog(
     providers: List<ProviderConfig>,
     activeId: String?,
-    onPick: (ProviderConfig, String) -> Unit,
+    onPick: (ProviderConfig, String, Map<String, Int>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var selectedId by remember { mutableStateOf(activeId ?: providers.firstOrNull()?.id) }
     val provider = providers.firstOrNull { it.id == selectedId }
     var model by remember { mutableStateOf(provider?.model.orEmpty()) }
     var models by remember { mutableStateOf<List<String>>(emptyList()) }
+    var limits by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var loading by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     val ctx = LocalContext.current
@@ -50,6 +53,7 @@ fun ModelSwitchDialog(
         val p = providers.firstOrNull { it.id == selectedId } ?: return@LaunchedEffect
         model = p.model
         models = emptyList()
+        limits = emptyMap()
         loadError = null
         if (p.apiKey.isBlank()) {
             loadError = ctx.getString(R.string.no_api_key_models)
@@ -57,8 +61,11 @@ fun ModelSwitchDialog(
         }
         loading = true
         try {
-            val list = fetchModels(p, ctx)
-            if (selectedId == p.id) models = list
+            val catalog = fetchModelCatalog(p, ctx)
+            if (selectedId == p.id) {
+                models = catalog.models
+                limits = catalog.limits
+            }
         } catch (e: Exception) {
             if (selectedId == p.id) loadError = e.message ?: ctx.getString(R.string.load_models_failed)
         } finally {
@@ -94,7 +101,21 @@ fun ModelSwitchDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(selected = id == model, onClick = { model = id })
-                        Text(id, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                        Text(
+                            id,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        limits[id]?.let { limit ->
+                            Text(
+                                formatTokenCount(limit),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
                     }
                 }
                 item {
@@ -111,7 +132,7 @@ fun ModelSwitchDialog(
         confirmButton = {
             TextButton(
                 enabled = provider != null && model.isNotBlank(),
-                onClick = { provider?.let { onPick(it, model.trim()) } },
+                onClick = { provider?.let { onPick(it, model.trim(), limits) } },
             ) { Text(stringResource(R.string.select)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },

@@ -51,29 +51,130 @@ fun estimateToolsTokens(tools: List<ToolSpec>): Int =
         estimateTokens(t.name) + estimateTokens(t.description) + estimateTokens(t.parameters.toString())
     }
 
+/** Лимит по умолчанию, если ни провайдер, ни справочник модель не узнали. */
+const val FALLBACK_CONTEXT_LIMIT = 128_000
+
+private data class ModelLimitRule(val pattern: Regex, val limit: Int)
+
+private fun rule(pattern: String, limit: Int) = ModelLimitRule(Regex(pattern), limit)
+
 /**
- * Справочник лимитов контекстного окна по названию модели. Значения приблизительные:
- * для незнакомых моделей — 128k; точное значение человек всегда может задать вручную в настройках.
+ * Справочник лимитов контекстного окна по названию модели. Правила идут от частного к общему:
+ * первое совпадение побеждает. Значения — типовые для семейства; лимит, который сообщил
+ * провайдер в /models, и ручная правка в настройках всегда важнее справочника.
  */
-fun defaultContextLimit(model: String): Int {
-    val m = model.lowercase()
-    return when {
-        m.contains("gemini") -> 1_000_000
-        m.contains("claude") -> 200_000
-        m.contains("deepseek-v4") -> 400_000
-        m.contains("deepseek") -> 128_000
-        m.contains("qwen") -> 131_072
-        m.contains("gpt-4.1") || m.contains("gpt-5") -> 400_000
-        m.contains("gpt-4o") -> 128_000
-        m.contains("grok") -> 131_072
-        m.contains("1m") -> 1_000_000
-        else -> 128_000
+private val MODEL_LIMIT_RULES = listOf(
+    // Явная пометка окна в имени: «...-1m», «...[1m]», «..._1m».
+    rule("""(?:^|[-_/\[(])1m(?:$|[-_/\]])""", 1_000_000),
+    // Anthropic Claude.
+    rule("""claude-(?:2|instant)""", 100_000),
+    rule("""claude""", 200_000),
+    // Google Gemini.
+    rule("""gemini-1\.5-pro""", 2_000_000),
+    rule("""gemini""", 1_000_000),
+    // OpenAI.
+    rule("""gpt-4\.1""", 1_000_000),
+    rule("""gpt-[5-9]""", 400_000),
+    rule("""gpt-4o|gpt-4-turbo|gpt-4-vision""", 128_000),
+    rule("""gpt-4(?:-|$)""", 8_192),
+    rule("""gpt-3\.5""", 16_384),
+    rule("""(?:^|/)o[134](?:-|$|pro|mini|high|low)""", 200_000),
+    // DeepSeek.
+    rule("""deepseek-v4""", 400_000),
+    rule("""deepseek""", 128_000),
+    // Qwen.
+    rule("""qwen|qwq""", 131_072),
+    // xAI Grok.
+    rule("""grok""", 131_072),
+    // Moonshot Kimi.
+    rule("""kimi|moonshot""", 256_000),
+    // Zhipu GLM: старшие версии шире, старые — 128k.
+    rule("""glm-(?:4\.[6-9]|[5-9])""", 200_000),
+    rule("""glm""", 128_000),
+    // MiniMax.
+    rule("""minimax""", 200_000),
+    // Meta Llama.
+    rule("""llama-?2""", 4_096),
+    rule("""llama""", 131_072),
+    // Mistral.
+    rule("""mixtral""", 32_768),
+    rule("""mistral|magistral|devstral|ministral|codestral""", 128_000),
+    // Google Gemma.
+    rule("""gemma-?2""", 8_192),
+    rule("""gemma""", 128_000),
+    // Microsoft Phi.
+    rule("""phi""", 128_000),
+    // Cohere Command.
+    rule("""command-a""", 256_000),
+    rule("""command-r|command""", 128_000),
+    // NVIDIA Nemotron.
+    rule("""nemotron-3""", 1_000_000),
+    rule("""nemotron""", 128_000),
+    // Inception Mercury.
+    rule("""mercury""", 128_000),
+)
+
+/** Приводит id модели к виду для сравнения: регистр, префикс «models/», служебные суффиксы вроде «:free». */
+internal fun normalizeModelId(model: String): String {
+    var s = model.trim().lowercase().removePrefix("models/")
+    val colon = s.lastIndexOf(':')
+    if (colon > 0) {
+        val suffix = s.substring(colon + 1)
+        if (suffix == "free" || suffix == "nitro" || suffix == "beta" || suffix == "latest" || suffix == "extended") {
+            s = s.substring(0, colon)
+        }
     }
+    return s
 }
 
-/** Лимит для кольца: ручная правка важнее справочника; 0 или пусто — автоматически. */
-fun resolveContextLimit(model: String?, override: Int): Int =
-    if (override > 0) override else defaultContextLimit(model.orEmpty())
+/** Лимит из встроенного справочника; null — модель незнакома. */
+fun knownModelLimit(model: String): Int? {
+    val clean = normalizeModelId(model)
+    if (clean.isEmpty()) return null
+    return MODEL_LIMIT_RULES.firstOrNull { it.pattern.containsMatchIn(clean) }?.limit
+}
+
+/**
+ * Лимит, который провайдер сообщил в /models: точное совпадение id, затем без учёта регистра
+ * и служебных суффиксов, затем по имени после «/» (например, «openai/gpt-4o» ↔ «gpt-4o»).
+ */
+fun lookupLearnedLimit(model: String, learned: Map<String, Int>): Int? {
+    if (model.isBlank() || learned.isEmpty()) return null
+    val raw = model.trim()
+    learned[raw]?.takeIf { it > 0 }?.let { return it }
+    learned.entries.firstOrNull { it.key.equals(raw, ignoreCase = true) && it.value > 0 }?.let { return it.value }
+    val norm = normalizeModelId(raw)
+    learned.entries.firstOrNull { normalizeModelId(it.key) == norm && it.value > 0 }?.let { return it.value }
+    val tail = norm.substringAfterLast('/')
+    if (tail.isNotEmpty() && tail != norm) {
+        learned.entries.firstOrNull { normalizeModelId(it.key).substringAfterLast('/') == tail && it.value > 0 }
+            ?.let { return it.value }
+    }
+    return null
+}
+
+/** Справочный лимит по названию модели (для незнакомых — [FALLBACK_CONTEXT_LIMIT]). */
+fun defaultContextLimit(model: String): Int = knownModelLimit(model) ?: FALLBACK_CONTEXT_LIMIT
+
+/**
+ * Лимит контекстного окна. Порядок старшинства:
+ * 1) ручная правка в настройках ([override] > 0);
+ * 2) лимит, который сообщил провайдер ([learned]);
+ * 3) встроенный справочник по названию модели;
+ * 4) для Anthropic без опознанной модели — 200k, иначе 128k.
+ */
+fun resolveContextLimit(
+    model: String?,
+    override: Int,
+    learned: Map<String, Int> = emptyMap(),
+    protocol: Protocol? = null,
+): Int {
+    if (override > 0) return override
+    lookupLearnedLimit(model.orEmpty(), learned)?.let { return it }
+    knownModelLimit(model.orEmpty())?.let { return it }
+    if (protocol == Protocol.ANTHROPIC) return 200_000
+    return FALLBACK_CONTEXT_LIMIT
+}
 
 /**
  * Считает, из чего складывается следующий запрос к модели для этого чата:
@@ -125,7 +226,12 @@ fun buildContextSnapshot(s: AppState, chat: Chat?, tools: List<ToolSpec>): Conte
     return ContextSnapshot(
         slices = slices,
         total = total,
-        limit = resolveContextLimit(provider?.model, s.settings.contextLimitOverride),
+        limit = resolveContextLimit(
+            model = provider?.model,
+            override = s.settings.contextLimitOverride,
+            learned = provider?.modelLimits.orEmpty(),
+            protocol = protocol,
+        ),
     )
 }
 

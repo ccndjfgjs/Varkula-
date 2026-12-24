@@ -48,6 +48,11 @@ data class ProviderConfig(
     val baseUrl: String,
     val apiKey: String = "",
     val model: String,
+    /**
+     * Лимиты контекста, которые провайдер сообщил вместе со списком моделей
+     * (id модели → токены). Запоминаются при загрузке /models в настройках и в чате.
+     */
+    val modelLimits: Map<String, Int> = emptyMap(),
 )
 
 /** Предустановленные провайдеры. Названия моделей можно поменять в настройках. */

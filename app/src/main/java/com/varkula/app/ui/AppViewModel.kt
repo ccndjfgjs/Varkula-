@@ -506,9 +506,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setActiveProvider(id: String) = store.update { it.copy(settings = it.settings.copy(activeProviderId = id)) }
 
     /** Переключение модели из чата: выбранный провайдер становится активным, у него меняется модель. */
-    fun pickModel(providerId: String, model: String) = store.update { s ->
+    fun pickModel(providerId: String, model: String, modelLimits: Map<String, Int> = emptyMap()) = store.update { s ->
         s.copy(
-            providers = s.providers.map { if (it.id == providerId) it.copy(model = model) else it },
+            providers = s.providers.map {
+                if (it.id == providerId) it.copy(model = model, modelLimits = it.modelLimits + modelLimits) else it
+            },
             settings = s.settings.copy(activeProviderId = providerId),
         )
     }

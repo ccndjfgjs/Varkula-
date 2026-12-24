@@ -9,6 +9,7 @@ import com.varkula.app.model.ProviderConfig
 import com.varkula.app.model.Role
 import com.varkula.app.model.Settings
 import com.varkula.app.net.ToolSpec
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -38,10 +39,27 @@ class ContextUsageTest {
     @Test
     fun defaultContextLimit_knowsModelFamilies() {
         assertEquals(1_000_000, defaultContextLimit("gemini-3.8-flash"))
+        assertEquals(2_000_000, defaultContextLimit("gemini-1.5-pro-latest"))
         assertEquals(200_000, defaultContextLimit("claude-sonnet-5-5"))
+        assertEquals(1_000_000, defaultContextLimit("claude-sonnet-4-5[1m]"))
         assertEquals(400_000, defaultContextLimit("deepseek-ai/DeepSeek-V4-Flash-0731"))
         assertEquals(131_072, defaultContextLimit("qwen3.8-max"))
-        assertEquals(400_000, defaultContextLimit("gpt-4.1"))
+        assertEquals(1_000_000, defaultContextLimit("gpt-4.1"))
+        assertEquals(400_000, defaultContextLimit("gpt-5.6-sol"))
+        assertEquals(400_000, defaultContextLimit("gpt-6-astra"))
+        assertEquals(128_000, defaultContextLimit("gpt-4o-mini"))
+        assertEquals(200_000, defaultContextLimit("o3-mini"))
+        assertEquals(131_072, defaultContextLimit("grok-4.7"))
+        assertEquals(256_000, defaultContextLimit("kimi-k3"))
+        assertEquals(200_000, defaultContextLimit("glm-5.3-flash"))
+        assertEquals(128_000, defaultContextLimit("glm-4-flash"))
+        assertEquals(131_072, defaultContextLimit("meta-llama/Llama-3.3-70B-Instruct"))
+        assertEquals(4_096, defaultContextLimit("llama-2-13b"))
+        assertEquals(8_192, defaultContextLimit("gemma-2-9b"))
+        assertEquals(128_000, defaultContextLimit("gemma-3-27b"))
+        assertEquals(32_768, defaultContextLimit("mixtral-8x7b"))
+        assertEquals(256_000, defaultContextLimit("command-a-03-2025"))
+        assertEquals(1_000_000, defaultContextLimit("nvidia/nemotron-3.5-super-vl:free"))
         assertEquals(128_000, defaultContextLimit("unknown-model"))
         assertEquals(128_000, defaultContextLimit(""))
     }
@@ -51,6 +69,33 @@ class ContextUsageTest {
         assertEquals(200_000, resolveContextLimit("claude-sonnet-5-5", 0))
         assertEquals(50_000, resolveContextLimit("claude-sonnet-5-5", 50_000))
         assertEquals(128_000, resolveContextLimit(null, 0))
+    }
+
+    @Test
+    fun resolveContextLimit_learnedLimitWinsOverDictionaryAndSupportsAliases() {
+        val learned = mapOf(
+            "openai/gpt-4o" to 64_000,
+            "deepseek-v4.1-flash" to 500_000,
+            "models/gemini-3.8-flash" to 900_000,
+        )
+        // Провайдер сообщил лимит меньше справочного — верим провайдеру.
+        assertEquals(64_000, resolveContextLimit("openai/gpt-4o", 0, learned))
+        // Точное имя и без двоеточия-суффикса.
+        assertEquals(500_000, resolveContextLimit("deepseek-v4.1-flash:free", 0, learned))
+        // Регистр и префикс models/ не важны.
+        assertEquals(900_000, resolveContextLimit("Gemini-3.8-Flash", 0, learned))
+        // Ручная правка всё равно главнее провайдера.
+        assertEquals(12_000, resolveContextLimit("openai/gpt-4o", 12_000, learned))
+        // Без лимита провайдера — справочник.
+        assertEquals(1_000_000, resolveContextLimit("gemini-3.8-flash", 0, emptyMap()))
+    }
+
+    @Test
+    fun resolveContextLimit_anthropicProtocolFallback() {
+        assertEquals(200_000, resolveContextLimit("my-custom-claude-endpoint", 0, emptyMap(), Protocol.ANTHROPIC))
+        assertEquals(128_000, resolveContextLimit("my-custom-endpoint", 0, emptyMap(), Protocol.OPENAI_COMPATIBLE))
+        // Справочник всё равно важнее протокольной подстраховки.
+        assertEquals(1_000_000, resolveContextLimit("gpt-4.1", 0, emptyMap(), Protocol.ANTHROPIC))
     }
 
     @Test
@@ -153,6 +198,19 @@ class ContextUsageTest {
     }
 
     @Test
+    fun buildContextSnapshot_usesLearnedLimitFromProviderAndManualOverride() {
+        val base = provider("custom-model")
+        val state = AppState(
+            providers = listOf(base.copy(modelLimits = mapOf("custom-model" to 222_000))),
+            settings = Settings(activeProviderId = "p1"),
+        )
+        assertEquals(222_000, buildContextSnapshot(state, Chat(), emptyList()).limit)
+
+        val manual = state.copy(settings = state.settings.copy(contextLimitOverride = 50_000))
+        assertEquals(50_000, buildContextSnapshot(manual, Chat(), emptyList()).limit)
+    }
+
+    @Test
     fun buildContextSnapshot_withoutChatStillReturnsSystemAndTools() {
         val state = AppState(settings = Settings())
         val snap = buildContextSnapshot(state, null, listOf(tool()))
@@ -161,6 +219,18 @@ class ContextUsageTest {
         assertTrue(byKind.getValue(ContextKind.TOOLS) > 0)
         assertEquals(0, byKind.getValue(ContextKind.USER))
         assertEquals(128_000, snap.limit)
+    }
+
+    @Test
+    fun providerConfig_oldJsonWithoutModelLimitsReads_andLimitsSurviveRoundTrip() {
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val old = """{"id":"p1","name":"Old","protocol":"OPENAI_COMPATIBLE","baseUrl":"https://x/v1","apiKey":"k","model":"gpt-4o"}"""
+        val decoded = json.decodeFromString(ProviderConfig.serializer(), old)
+        assertTrue(decoded.modelLimits.isEmpty())
+
+        val withLimits = decoded.copy(modelLimits = mapOf("gpt-4o" to 64_000))
+        val again = json.decodeFromString(ProviderConfig.serializer(), json.encodeToString(ProviderConfig.serializer(), withLimits))
+        assertEquals(mapOf("gpt-4o" to 64_000), again.modelLimits)
     }
 
     @Test

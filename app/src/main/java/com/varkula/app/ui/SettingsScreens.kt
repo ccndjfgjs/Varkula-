@@ -5,7 +5,7 @@ package com.varkula.app.ui
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
-import com.varkula.app.net.fetchModels
+import com.varkula.app.net.fetchModelCatalog
 import androidx.documentfile.provider.DocumentFile
 import android.Manifest
 import android.content.Intent
@@ -82,8 +82,8 @@ import kotlin.coroutines.cancellation.CancellationException
 import androidx.annotation.StringRes
 import com.varkula.app.R
 import androidx.compose.ui.res.stringResource
-import com.varkula.app.agent.defaultContextLimit
 import com.varkula.app.agent.formatExactTokens
+import com.varkula.app.agent.resolveContextLimit
 import com.varkula.app.i18n.AppLocale
 import com.varkula.app.i18n.UiLanguage
 import com.varkula.app.model.AppState
@@ -204,6 +204,7 @@ private fun ProviderEditor(
     var typeMenu by remember { mutableStateOf(false) }
     var showKey by remember { mutableStateOf(false) }
     var models by remember { mutableStateOf<List<String>>(emptyList()) }
+    var fetchedLimits by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var loadingModels by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var pickerOpen by remember { mutableStateOf(false) }
@@ -218,19 +219,21 @@ private fun ProviderEditor(
     // Как только введены ключ и адрес, подгружаем доступные модели (с паузой, пока пользователь печатает).
     LaunchedEffect(apiKey.trim(), baseUrl.trim(), protocol, retryKey) {
         models = emptyList()
+        fetchedLimits = emptyMap()
         loadError = null
         loadingModels = false
         if (apiKey.isBlank() || !urlValid) return@LaunchedEffect
         delay(700)
         loadingModels = true
         try {
-            val list = fetchModels(
+            val catalog = fetchModelCatalog(
                 ProviderConfig(name = name, protocol = protocol, baseUrl = baseUrl.trim(), apiKey = apiKey.trim(), model = model),
                 ctx,
             )
-            models = list
+            models = catalog.models
+            fetchedLimits = catalog.limits
             // Если поле модели пустое или введённой модели нет в списке провайдера — подставляем первую доступную.
-            if (list.isNotEmpty() && (model.isBlank() || model.trim() !in list)) model = list.first()
+            if (catalog.models.isNotEmpty() && (model.isBlank() || model.trim() !in catalog.models)) model = catalog.models.first()
             loadingModels = false
         } catch (e: CancellationException) {
             throw e
@@ -357,6 +360,8 @@ private fun ProviderEditor(
                             baseUrl = baseUrl.trim(),
                             apiKey = apiKey.trim(),
                             model = model.trim(),
+                            // Прежние запомненные лимиты сохраняем, свежие из /models — дополняют их.
+                            modelLimits = initial.modelLimits + fetchedLimits,
                         )
                     )
                 } else {
@@ -764,7 +769,7 @@ private fun GeneralFolderCard(vm: AppViewModel, state: AppState) {
 private fun ContextLimitCard(vm: AppViewModel, state: AppState) {
     val provider = state.providers.firstOrNull { it.id == state.settings.activeProviderId } ?: state.providers.firstOrNull()
     val model = provider?.model.orEmpty()
-    val autoLimit = defaultContextLimit(model)
+    val autoLimit = resolveContextLimit(model, 0, provider?.modelLimits.orEmpty(), provider?.protocol)
     val override = state.settings.contextLimitOverride
     AppCard {
         Text(stringResource(R.string.context_limit_title), style = MaterialTheme.typography.titleMedium)

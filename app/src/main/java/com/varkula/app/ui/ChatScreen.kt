@@ -475,8 +475,8 @@ fun ChatScreen(
                 ModelSwitchDialog(
                     providers = state.providers,
                     activeId = state.settings.activeProviderId,
-                    onPick = { p, m ->
-                        vm.pickModel(p.id, m)
+                    onPick = { p, m, limits ->
+                        vm.pickModel(p.id, m, limits)
                         modelDialog = false
                     },
                     onDismiss = { modelDialog = false },
