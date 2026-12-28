@@ -41,7 +41,6 @@ fun actionArgs(name: String, arguments: String): List<ActionArg> {
 
         "memory_search", "web_search" -> listOfNotNull(str("query")?.let { ActionArg(ArgKey.QUERY, it) })
         "memory_add" -> listOfNotNull(
-            str("base")?.let { ActionArg(ArgKey.BASE, cut(it)) },
             str("fact")?.let { ActionArg(ArgKey.FACT, cut(it)) },
         )
 

@@ -3,6 +3,7 @@ package com.varkula.app.model
 import androidx.annotation.StringRes
 import com.varkula.app.R
 import com.varkula.app.i18n.UiLanguage
+import com.varkula.app.net.TermuxMcpConfig
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
@@ -179,7 +180,7 @@ data class MemoryBase(
     val type: MemoryType = MemoryType.PLAIN,
 )
 
-/** Навык — сохранённая процедура, которую агент учитывает в ответах. */
+/** Навык — сохранённая процедура, которую агент учитывает в ответах. Принадлежит одной базе памяти. */
 @Serializable
 data class Skill(
     val id: String = newId(),
@@ -188,6 +189,8 @@ data class Skill(
     val instructions: String,
     val createdByAgent: Boolean = false,
     val enabled: Boolean = true,
+    /** База памяти, которой принадлежит навык; null бывает только до миграции старых данных. */
+    val baseId: String? = null,
 )
 
 @Serializable
@@ -196,6 +199,7 @@ data class Project(
     val name: String,
     val instructions: String = "",
     val memoryBaseIds: List<String> = emptyList(),
+    /** Устарело: навыки принадлежат базам памяти (`Skill.baseId`); поле оставлено для чтения старых данных. */
     val skillIds: List<String> = emptyList(),
     /** URI папки на устройстве (Storage Access Framework); null — внутренняя папка приложения. */
     val folderUri: String? = null,
@@ -210,7 +214,7 @@ enum class Role { USER, ASSISTANT, TOOL }
 
 /** Состояние ответа ассистента: обычный, прервался (ошибка/обрыв) или остановлен пользователем. */
 @Serializable
-enum class AnswerStatus { COMPLETE, INTERRUPTED, STOPPED }
+enum class AnswerStatus { COMPLETE, INTERRUPTED, STOPPED, ERROR }
 
 @Serializable
 data class ToolCall(val id: String, val name: String, val arguments: String)
@@ -239,14 +243,16 @@ data class ChatMessage(
 @Serializable
 data class Chat(
     val id: String = newId(),
-    val title: String = "Новый чат",
+    val title: String = "",
     val projectId: String? = null,
     val messages: List<ChatMessage> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis(),
     /** Сообщения с этого индекса передаются модели; меньшие остаются в истории (команда «Очистить контекст»). */
     val contextFromIndex: Int = 0,
-    /** Базы памяти, подключённые к этому чату вручную. */
+    /** Устарело: несколько баз на чат больше не используется. Оставлено для чтения и миграции старых данных. */
     val contextBaseIds: List<String> = emptyList(),
+    /** Одна активная база памяти чата; null — без базы. */
+    val activeBaseId: String? = null,
     /** История размера контекста (оценка в токенах) по каждому запросу к модели — для графика «Добавлено со временем». */
     val contextHistory: List<Int> = emptyList(),
 )
@@ -283,6 +289,10 @@ data class Settings(
     val searchViaBrowser: Boolean = false,
     /** Лимит контекстного окна модели в токенах; 0 — определять автоматически по названию модели. */
     val contextLimitOverride: Int = 0,
+    /** Кастомный мост к MCP-серверу Termux на loopback (без root). */
+    val termuxMcp: TermuxMcpConfig = TermuxMcpConfig(),
+    /** Последняя выбранная пользователем база памяти — по умолчанию для новых чатов без проекта. */
+    val lastActiveBaseId: String? = null,
 )
 
 /** Всё состояние приложения; хранится в одном JSON-файле в приватной папке приложения. */

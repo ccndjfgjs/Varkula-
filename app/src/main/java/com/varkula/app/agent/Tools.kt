@@ -2,7 +2,11 @@ package com.varkula.app.agent
 
 import com.varkula.app.browser.BrowserController
 import com.varkula.app.data.Store
+import com.varkula.app.data.activeBaseFor
+import com.varkula.app.data.addFactToActiveBase
+import com.varkula.app.data.createSkillInActiveBase
 import com.varkula.app.data.memoryQueryWords
+import com.varkula.app.data.memorySearchReply
 import com.varkula.app.files.WorkspaceFs
 import com.varkula.app.model.MemoryBase
 import com.varkula.app.model.MemoryFact
@@ -12,18 +16,21 @@ import com.varkula.app.model.Project
 import com.varkula.app.model.Protocol
 import com.varkula.app.model.Skill
 import com.varkula.app.model.UserPreset
+import com.varkula.app.model.Settings
 import com.varkula.app.model.buildUserPreset
 import com.varkula.app.model.newId
 import com.varkula.app.model.providerPresetNames
 import com.varkula.app.model.removeUserPreset
 import com.varkula.app.model.validateUserPreset
 import com.varkula.app.net.ToolSpec
+import com.varkula.app.net.TermuxMcp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -46,8 +53,12 @@ class ToolContext(
     val project: Project?,
     val openUrl: (String) -> Unit,
     val browser: BrowserController,
-    /** Базы памяти, подключённые к этому чату вручную. */
-    val chatBaseIds: List<String> = emptyList(),
+    /** Активная база памяти чата (снимок начала хода; свежее состояние берётся из чата по [chatId]). */
+    val activeBaseId: String? = null,
+    /** Чат, в котором выполняется инструмент. */
+    val chatId: String? = null,
+    val context: android.content.Context,
+    val settings: Settings = Settings(),
 )
 
 class Tool(
@@ -140,75 +151,39 @@ fun buildTools(): List<Tool> = listOf(
 
     // ----- Память -----
     tool(
-        "memory_search", "Найти факты в базах памяти проекта и чата. Ищет по словам запроса: факт подходит, если содержит хотя бы одно слово, сначала идут факты с большим числом совпадений.", Risk.READ,
+        "memory_search", "Найти факты в активной базе памяти чата. Ищет по словам запроса: факт подходит, если содержит хотя бы одно слово, сначала идут факты с большим числом совпадений.", Risk.READ,
         schema(Triple("query", "string", "Слова для поиска"), required = listOf("query")),
     ) { a, c ->
         val words = memoryQueryWords(a.str("query"))
         require(words.isNotEmpty()) { "Запрос пустой: укажите хотя бы одно слово" }
-        val all = c.store.state.value.memoryBases
-        val attached = (c.project?.memoryBaseIds.orEmpty() + c.chatBaseIds).toSet()
-        // Если ни одна база не подключена, ищем по всем — как и раньше для чатов без проекта.
-        val bases = if (attached.isEmpty()) all else all.filter { it.id in attached }
-        if (bases.isEmpty()) return@tool "Баз памяти нет. Подключите базу к проекту или чату."
+        val base = activeBaseFor(c.store.state.value, c.chatId, c.activeBaseId)
+        if (base == null) return@tool memorySearchReply(null, words)
         // Для баз SQLITE кандидатов даёт FTS-индекс; null — индекс недоступен, ищем перебором.
-        val indexed = c.store.searchIndexedFactIds(
-            bases.filter { it.type == MemoryType.SQLITE }.map { it.id }.toSet(),
-            words,
-        )
-        val hits = bases.flatMap { b ->
-            val allowed: Set<String>? = when {
-                b.type != MemoryType.SQLITE -> null
-                indexed == null -> null
-                // Индекс пуст, а факты в памяти есть — он мог не собраться: честнее искать перебором.
-                indexed.isEmpty() && b.facts.isNotEmpty() -> null
-                else -> indexed
-            }
-            b.facts.mapNotNull { f ->
-                val text = f.text.lowercase()
-                val score = words.count { it in text }
-                if (allowed != null) {
-                    if (f.id !in allowed) return@mapNotNull null
-                    // Индекс мог найти факт по префиксу слова, даже если подстрока не совпала.
-                    score.coerceAtLeast(1) to "[${b.name}] ${f.text}"
-                } else if (score > 0) {
-                    score to "[${b.name}] ${f.text}"
-                } else {
-                    null
-                }
-            }
-        }.sortedByDescending { it.first }.map { it.second }
-        if (hits.isEmpty()) {
-            "По запросу «${words.joinToString(" ")}» ничего не найдено в базах: ${bases.joinToString { it.name }}"
+        val indexed = if (base.type == MemoryType.SQLITE) {
+            c.store.searchIndexedFactIds(setOf(base.id), words)
         } else {
-            hits.take(50).joinToString("\n")
+            null
         }
+        memorySearchReply(base, words, indexed)
     },
 
     tool(
         "memory_add",
-        "Записать устойчивый факт (о пользователе, проекте или предпочтениях) в базу памяти. Если базы нет, она создаётся и подключается к проекту.",
+        "Записать устойчивый факт (о пользователе, проекте или предпочтениях) в активную базу памяти чата. Если база не выбрана, берётся личная база «Мои навыки» (или создаётся) и становится активной для чата.",
         Risk.WRITE,
         schema(
-            Triple("base", "string", "Название базы памяти, например «Личное» или «Проект X»"),
             Triple("fact", "string", "Факт одной короткой фразой"),
-            required = listOf("base", "fact"),
+            required = listOf("fact"),
         ),
     ) { a, c ->
-        val baseName = a.str("base").trim()
-        val fact = MemoryFact(text = a.str("fact").trim(), fromAgent = true)
-        val existing = c.store.state.value.memoryBases.firstOrNull { it.name == baseName }
-        val baseId = existing?.id ?: newId()
-        val projectId = c.project?.id
+        val factText = a.str("fact").trim()
+        require(factText.isNotEmpty()) { "Пустой факт" }
+        val fact = MemoryFact(text = factText, fromAgent = true)
+        var baseName = ""
         c.store.update { s ->
-            val bases = if (existing != null) {
-                s.memoryBases.map { if (it.id == baseId) it.copy(facts = it.facts + fact) else it }
-            } else {
-                s.memoryBases + MemoryBase(id = baseId, name = baseName, facts = listOf(fact))
-            }
-            val projects = if (projectId == null) s.projects else s.projects.map { p ->
-                if (p.id == projectId && baseId !in p.memoryBaseIds) p.copy(memoryBaseIds = p.memoryBaseIds + baseId) else p
-            }
-            s.copy(memoryBases = bases, projects = projects)
+            val (next, base) = addFactToActiveBase(s, c.chatId, c.activeBaseId, fact)
+            baseName = base.name
+            next
         }
         "Факт сохранён в базу «$baseName»"
     },
@@ -216,7 +191,7 @@ fun buildTools(): List<Tool> = listOf(
     // ----- Навыки -----
     tool(
         "skill_create",
-        "Создать навык — повторяемую процедуру, которую агент будет учитывать в будущих ответах.",
+        "Создать навык — повторяемую процедуру, которую агент будет учитывать в будущих ответах. Навык сохраняется в активную базу памяти чата (если база не выбрана — в личную «Мои навыки»).",
         Risk.WRITE,
         schema(
             Triple("name", "string", "Короткое название навыка"),
@@ -225,22 +200,19 @@ fun buildTools(): List<Tool> = listOf(
             required = listOf("name", "description", "instructions"),
         ),
     ) { a, c ->
-        val skill = Skill(
+        val draft = Skill(
             name = a.str("name"),
             description = a.str("description"),
             instructions = a.str("instructions"),
             createdByAgent = true,
         )
-        val projectId = c.project?.id
+        var created: Skill = draft
         c.store.update { s ->
-            s.copy(
-                skills = s.skills + skill,
-                projects = if (projectId == null) s.projects else s.projects.map { p ->
-                    if (p.id == projectId) p.copy(skillIds = p.skillIds + skill.id) else p
-                },
-            )
+            val (next, skill) = createSkillInActiveBase(s, c.chatId, c.activeBaseId, draft)
+            created = skill
+            next
         }
-        "Навык «${skill.name}» создан"
+        "Навык «${created.name}» создан"
     },
 
     // ----- Браузер -----
@@ -472,5 +444,30 @@ fun buildTools(): List<Tool> = listOf(
         }
         if (!removed) throw IllegalArgumentException("Пользовательский пресет «$key» не найден")
         "Пресет удалён: $key"
+    },
+
+    tool(
+        "termux_mcp_tools",
+        "Показать список инструментов Termux MCP. Требует включённого моста в Настройках и запущенного termux-native-mcp в Termux (без root).",
+        Risk.READ,
+        schema(required = emptyList()),
+    ) { _, c ->
+        val list = TermuxMcp.listTools(c.settings.termuxMcp, c.context)
+        if (list.isEmpty()) "Termux MCP: инструментов нет" else "Termux MCP (${list.size}): ${list.joinToString(", ")}"
+    },
+
+    tool(
+        "termux_mcp_call",
+        "Вызвать инструмент Termux MCP по имени с аргументами (например, shell-команда, файлы, датчики). Сначала вызовите termux_mcp_tools, чтобы узнать точные имена и параметры.",
+        Risk.DANGEROUS,
+        schema(
+            Triple("name", "string", "Имя инструмента из termux_mcp_tools"),
+            Triple("arguments", "object", "Аргументы инструмента в виде JSON-объекта; если не нужны — пустой объект"),
+            required = listOf("name"),
+        ),
+    ) { a, c ->
+        val name = a.str("name").trim()
+        val args = a["arguments"]?.jsonObject ?: JsonObject(emptyMap())
+        TermuxMcp.callTool(c.settings.termuxMcp, c.context, name, args)
     },
 )

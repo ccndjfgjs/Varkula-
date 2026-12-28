@@ -130,7 +130,7 @@ class LlmClient(private val encodeImage: (Attachment) -> String, context: Contex
                         response.use { resp ->
                             if (!resp.isSuccessful) {
                                 val text = resp.body?.string().orEmpty()
-                                throw LlmException(l10n.getString(R.string.api_error_http, resp.code, text.take(600)))
+                                throw LlmException(l10n.getString(R.string.api_error_http, resp.code, shortApiError(text)))
                             }
                             val source = resp.body ?: throw LlmException(l10n.getString(R.string.api_empty_response))
                             source.charStream().buffered().useLines { lines -> parse(lines) }

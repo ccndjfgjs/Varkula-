@@ -107,9 +107,14 @@ class ActionDetailsTest {
 
     @Test
     fun memoryAddAndSkillCreate_showHumanFields() {
+        // memory_add пишет в активную базу чата: в схеме остался только fact, старый аргумент base игнорируется.
         assertEquals(
-            listOf(ActionArg(ArgKey.BASE, "Личное"), ActionArg(ArgKey.FACT, "Люблю кофе")),
+            listOf(ActionArg(ArgKey.FACT, "Люблю кофе")),
             actionArgs("memory_add", """{"base":"Личное","fact":"Люблю кофе"}"""),
+        )
+        assertEquals(
+            listOf(ActionArg(ArgKey.FACT, "Люблю кофе")),
+            actionArgs("memory_add", """{"fact":"Люблю кофе"}"""),
         )
         assertEquals(
             listOf(ActionArg(ArgKey.NAME, "Релиз"), ActionArg(ArgKey.DESCRIPTION, "Перед выпуском")),

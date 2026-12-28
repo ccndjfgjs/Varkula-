@@ -126,7 +126,7 @@ private fun DrawerChat(chat: Chat, selected: Boolean, indent: Boolean, onOpenCha
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            chat.title,
+            chat.title.ifBlank { stringResource(R.string.new_chat) },
             style = MaterialTheme.typography.bodyMedium,
             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,

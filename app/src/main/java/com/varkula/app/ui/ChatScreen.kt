@@ -15,6 +15,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import com.varkula.app.screen.ScreenShare
 import android.Manifest
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.focus.onFocusChanged
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -38,6 +42,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -154,6 +159,11 @@ fun ChatScreen(
     var contextDialog by rememberSaveable { mutableStateOf(false) }
     var uris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var attachMenu by remember { mutableStateOf(false) }
+    var commandsExpanded by remember { mutableStateOf(false) }
+    fun closeAttachMenu() {
+        attachMenu = false
+        commandsExpanded = false
+    }
     var memoryDialog by remember { mutableStateOf(false) }
     val searchOnText = stringResource(R.string.search_via_browser_on)
     val searchOffText = stringResource(R.string.search_via_browser_off)
@@ -196,6 +206,7 @@ fun ChatScreen(
     val lastMessageId = chat?.messages?.lastOrNull()?.id
     val contextFrom = chat?.contextFromIndex ?: 0
     val snapshot = remember(state, chat) { vm.contextSnapshot(chat?.id) }
+    val activeBase = state.memoryBases.firstOrNull { it.id == chat?.activeBaseId }
     val trailingDivider = contextFrom > 0 && chat != null && contextFrom >= chat.messages.size
     val listItems = feed.size + (if (trailingDivider) 1 else 0) + (if (pending != null) 1 else 0)
     LaunchedEffect(count, pending) {
@@ -213,10 +224,13 @@ fun ChatScreen(
     }
 
     if (memoryDialog && chat != null) {
-        ChatMemoryDialog(
+        MemoryBasePickerDialog(
             state = state,
             chat = chat,
-            onToggle = { vm.toggleContextBase(it) },
+            onPick = { baseId ->
+                vm.pickActiveBase(baseId)
+                memoryDialog = false
+            },
             onDismiss = { memoryDialog = false },
         )
     }
@@ -229,16 +243,24 @@ fun ChatScreen(
         )
     }
 
+    // В ландшафте с открытой клавиатурой остаётся слишком мало высоты: прячем строку подсказок и капсулы,
+    // чтобы поле ввода не наезжало на шапку и не сжималось до полоски.
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var inputFocused by remember { mutableStateOf(false) }
+    val compactInput = isLandscape && inputFocused
+
     Scaffold(
+        modifier = Modifier.imePadding(),
         topBar = {
             TopAppBar(
-                title = { Text(chat?.title ?: stringResource(R.string.chat_title_fallback), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = { Text(chat?.title?.ifBlank { stringResource(R.string.new_chat) } ?: stringResource(R.string.chat_title_fallback), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     if (onMenu != null) {
                         IconButton(onClick = onMenu) { Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back)) }
                     }
                 },
                 actions = {
+                    BaseChip(name = activeBase?.name, onClick = { openChatMemory() })
                     ContextRing(snapshot = snapshot, onClick = { contextDialog = true })
                 },
             )
@@ -276,7 +298,8 @@ fun ChatScreen(
                 }
                 CommandHints(
                     input = input,
-                    skills = state.skills,
+                    skills = state.skills.filter { it.enabled && activeBase != null && it.baseId == activeBase.id },
+                    noBase = activeBase == null,
                     onCommand = { key ->
                         setInput("")
                         when (key) {
@@ -292,11 +315,11 @@ fun ChatScreen(
                         IconButton(onClick = { attachMenu = true }) {
                             Icon(Icons.Default.Add, contentDescription = stringResource(R.string.attach))
                         }
-                        DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
+                        DropdownMenu(expanded = attachMenu, onDismissRequest = { closeAttachMenu() }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.photo_video)) },
                                 onClick = {
-                                    attachMenu = false
+                                    closeAttachMenu()
                                     pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                                 },
                             )
@@ -304,7 +327,7 @@ fun ChatScreen(
                                 text = { Text(stringResource(R.string.take_photo)) },
                                 leadingIcon = { Icon(Icons.Default.CameraAlt, contentDescription = null) },
                                 onClick = {
-                                    attachMenu = false
+                                    closeAttachMenu()
                                     if (ctx.has(Manifest.permission.CAMERA)) {
                                         val target = newCameraUri(ctx)
                                         pendingCamera = target
@@ -317,7 +340,7 @@ fun ChatScreen(
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.file)) },
                                 onClick = {
-                                    attachMenu = false
+                                    closeAttachMenu()
                                     pickDocs.launch(arrayOf("*/*"))
                                 },
                             )
@@ -325,7 +348,7 @@ fun ChatScreen(
                                 text = { Text(stringResource(R.string.open_browser)) },
                                 leadingIcon = { Icon(Icons.Default.Public, contentDescription = null) },
                                 onClick = {
-                                    attachMenu = false
+                                    closeAttachMenu()
                                     onOpenBrowser()
                                 },
                             )
@@ -333,7 +356,7 @@ fun ChatScreen(
                                 text = { Text(if (shareOn) stringResource(R.string.stop_screen_share) else stringResource(R.string.screen_share)) },
                                 leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
                                 onClick = {
-                                    attachMenu = false
+                                    closeAttachMenu()
                                     if (shareOn) ScreenShare.stop(ctx) else ScreenShare.start(ctx)
                                 },
                             )
@@ -341,7 +364,7 @@ fun ChatScreen(
                                 text = { Text(if (voiceMode) stringResource(R.string.end_call) else stringResource(R.string.call_voice_mode)) },
                                 leadingIcon = { Icon(Icons.Default.Mic, contentDescription = null) },
                                 onClick = {
-                                    attachMenu = false
+                                    closeAttachMenu()
                                     when {
                                         voiceMode -> vm.setVoiceMode(false)
                                         ctx.has(Manifest.permission.RECORD_AUDIO) -> vm.setVoiceMode(true)
@@ -349,29 +372,60 @@ fun ChatScreen(
                                     }
                                 },
                             )
-                            HorizontalDivider()
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.clear_context)) },
-                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
-                                onClick = {
-                                    attachMenu = false
-                                    vm.clearContext()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.memory_for_chat)) },
+                                text = { Text(stringResource(R.string.memory_base_title)) },
                                 leadingIcon = { Icon(Icons.Default.Storage, contentDescription = null) },
                                 onClick = {
-                                    attachMenu = false
+                                    closeAttachMenu()
                                     openChatMemory()
                                 },
                             )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.commands_section)) },
+                                leadingIcon = {
+                                    Icon(
+                                        if (commandsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = { commandsExpanded = !commandsExpanded },
+                            )
+                            if (commandsExpanded) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.slash_clear_title)) },
+                                    modifier = Modifier.padding(start = 24.dp),
+                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                                    onClick = {
+                                        closeAttachMenu()
+                                        vm.clearContext()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.slash_new_title)) },
+                                    modifier = Modifier.padding(start = 24.dp),
+                                    leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
+                                    onClick = {
+                                        closeAttachMenu()
+                                        vm.newChatInCurrentProject()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.slash_memory_title)) },
+                                    modifier = Modifier.padding(start = 24.dp),
+                                    leadingIcon = { Icon(Icons.Default.Storage, contentDescription = null) },
+                                    onClick = {
+                                        closeAttachMenu()
+                                        openChatMemory()
+                                    },
+                                )
+                            }
                         }
                     }
                     OutlinedTextField(
                         value = input,
                         onValueChange = { setInput(it) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).onFocusChanged { inputFocused = it.isFocused },
                         placeholder = { Text(stringResource(R.string.message_hint)) },
                         maxLines = 6,
                         shape = RoundedCornerShape(24.dp),
@@ -393,57 +447,59 @@ fun ChatScreen(
                         }
                     }
                 }
-                // Круглый переключатель поиска через браузер — под полем ввода.
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SearchViaBrowserButton(
-                        active = state.settings.searchViaBrowser,
-                        onToggle = {
-                            val next = !state.settings.searchViaBrowser
-                            vm.updateSettings { it.copy(searchViaBrowser = next) }
-                            vm.notice.value = if (next) searchOnText else searchOffText
-                        },
-                    )
-                    Text(
-                        stringResource(
-                            if (state.settings.searchViaBrowser) R.string.search_via_browser_button_on
-                            else R.string.search_via_browser_button_off
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (state.settings.searchViaBrowser) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                // Нижняя панель у поля ввода: три колонки — модель, рассуждение, режим.
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PanelCell(
-                        label = stringResource(R.string.model_label),
-                        value = activeProvider?.let { "${it.name} · ${it.model}" }
-                            ?: stringResource(R.string.no_provider),
-                        modifier = Modifier.weight(1.3f),
-                        onClick = if (state.providers.isNotEmpty()) ({ modelDialog = true }) else null,
-                    )
-                    ChoiceCell(
-                        label = stringResource(R.string.reasoning),
-                        display = stringResource(state.settings.reasoning.labelRes),
-                        selected = state.settings.reasoning,
-                        options = ReasoningLevel.entries.map { it to stringResource(it.labelRes) },
-                        modifier = Modifier.weight(1f),
-                    ) { lvl -> vm.updateSettings { it.copy(reasoning = lvl) } }
-                    ChoiceCell(
-                        label = stringResource(R.string.mode),
-                        display = autonomyShortLabel(state.settings.autonomy),
-                        selected = state.settings.autonomy,
-                        options = AutonomyMode.entries.map { it to stringResource(it.labelRes) },
-                        modifier = Modifier.weight(1.2f),
-                    ) { mode -> vm.updateSettings { it.copy(autonomy = mode) } }
+                if (!compactInput) {
+                    // Круглый переключатель поиска через браузер — под полем ввода.
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SearchViaBrowserButton(
+                            active = state.settings.searchViaBrowser,
+                            onToggle = {
+                                val next = !state.settings.searchViaBrowser
+                                vm.updateSettings { it.copy(searchViaBrowser = next) }
+                                vm.notice.value = if (next) searchOnText else searchOffText
+                            },
+                        )
+                        Text(
+                            stringResource(
+                                if (state.settings.searchViaBrowser) R.string.search_via_browser_button_on
+                                else R.string.search_via_browser_button_off
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (state.settings.searchViaBrowser) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    // Нижняя панель у поля ввода: три колонки — модель, рассуждение, режим.
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PanelCell(
+                            label = stringResource(R.string.model_label),
+                            value = activeProvider?.let { "${it.name} · ${it.model}" }
+                                ?: stringResource(R.string.no_provider),
+                            modifier = Modifier.weight(1.3f),
+                            onClick = if (state.providers.isNotEmpty()) ({ modelDialog = true }) else null,
+                        )
+                        ChoiceCell(
+                            label = stringResource(R.string.reasoning),
+                            display = stringResource(state.settings.reasoning.labelRes),
+                            selected = state.settings.reasoning,
+                            options = ReasoningLevel.entries.map { it to stringResource(it.labelRes) },
+                            modifier = Modifier.weight(1f),
+                        ) { lvl -> vm.updateSettings { it.copy(reasoning = lvl) } }
+                        ChoiceCell(
+                            label = stringResource(R.string.mode),
+                            display = autonomyShortLabel(state.settings.autonomy),
+                            selected = state.settings.autonomy,
+                            options = AutonomyMode.entries.map { it to stringResource(it.labelRes) },
+                            modifier = Modifier.weight(1.2f),
+                        ) { mode -> vm.updateSettings { it.copy(autonomy = mode) } }
+                    }
                 }
             }
         },
@@ -603,6 +659,35 @@ private fun ReasoningBlock(thinking: String) {
                 )
             }
         }
+    }
+}
+
+/** Плашка активной базы памяти в шапке чата: иконка, имя (или «Нет базы»); тап открывает выбор. */
+@Composable
+private fun BaseChip(name: String?, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .padding(start = 4.dp)
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            Icons.Default.Storage,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            name ?: stringResource(R.string.no_base_short),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 120.dp),
+        )
     }
 }
 
@@ -951,7 +1036,7 @@ private fun AnswerMessage(
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        if (m.status != AnswerStatus.COMPLETE) {
+        if (m.status == AnswerStatus.INTERRUPTED || m.status == AnswerStatus.STOPPED) {
             Text(
                 stringResource(if (m.status == AnswerStatus.STOPPED) R.string.answer_stopped else R.string.answer_interrupted),
                 style = MaterialTheme.typography.labelMedium,
@@ -1214,6 +1299,7 @@ private fun CommandHints(
     skills: List<Skill>,
     onCommand: (String) -> Unit,
     onSkill: (String) -> Unit,
+    noBase: Boolean = false,
 ) {
     val slashQuery = if (input.startsWith("/") && !input.contains(' ')) input.drop(1).lowercase() else null
     val mention = Regex("(?:^|\\s)@([^\\s@]*)$").find(input)?.groupValues?.get(1)
@@ -1232,8 +1318,11 @@ private fun CommandHints(
         HintCard {
             if (matches.isEmpty()) {
                 Text(
-                    if (skills.isEmpty()) stringResource(R.string.skills_none)
-                    else stringResource(R.string.skill_not_found),
+                    when {
+                        noBase -> stringResource(R.string.skills_no_active_base)
+                        skills.isEmpty() -> stringResource(R.string.skills_none)
+                        else -> stringResource(R.string.skill_not_found)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(12.dp),
                 )

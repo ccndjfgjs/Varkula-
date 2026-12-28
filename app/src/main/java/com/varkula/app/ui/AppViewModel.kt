@@ -18,6 +18,9 @@ import com.varkula.app.agent.canRetry
 import com.varkula.app.agent.dropLastInterrupted
 import com.varkula.app.data.Store
 import com.varkula.app.data.VarkulaDatabase
+import com.varkula.app.data.defaultBaseIdForNewChat
+import com.varkula.app.data.deleteMemoryBaseAndRefs
+import com.varkula.app.data.selectActiveBase
 import com.varkula.app.i18n.AppLocale
 import com.varkula.app.model.AppState
 import com.varkula.app.R
@@ -230,10 +233,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ----- Чаты -----
 
     fun newChat(projectId: String? = null): String {
-        val chat = Chat(projectId = projectId)
-        store.update { it.copy(chats = listOf(chat) + it.chats) }
-        currentChatId.value = chat.id
-        return chat.id
+        var id = ""
+        store.update { s ->
+            // В проекте — первая существующая база проекта; без проекта — последняя выбранная база.
+            val chat = Chat(projectId = projectId, activeBaseId = defaultBaseIdForNewChat(s, projectId))
+            id = chat.id
+            s.copy(chats = listOf(chat) + s.chats)
+        }
+        currentChatId.value = id
+        return id
     }
 
     fun openChat(id: String) {
@@ -248,17 +256,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Подключает или отключает базу памяти только для текущего чата. */
-    fun toggleContextBase(baseId: String) {
+    /** Ставит одну активную базу памяти текущему чату; baseId == null — «Без базы». */
+    fun pickActiveBase(baseId: String?) {
         val id = currentChatId.value ?: return
-        store.update { s ->
-            s.copy(chats = s.chats.map { c ->
-                if (c.id != id) c else {
-                    val on = baseId !in c.contextBaseIds
-                    c.copy(contextBaseIds = if (on) c.contextBaseIds + baseId else c.contextBaseIds - baseId)
-                }
-            })
-        }
+        store.update { selectActiveBase(it, id, baseId) }
     }
 
     /** Команда «Новый чат» внутри того же проекта, что и текущий чат. */
@@ -308,9 +309,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (ScreenShare.active.value && shot == null) notice.value = str(R.string.shot_not_ready)
             val attachments = if (shot != null) imported + Attachment(shot.path, "image/jpeg") else imported
             val full = listOf(text.trim(), extraText).filter { it.isNotBlank() }.joinToString("\n\n")
-            // «@имя» вызывает навык на это сообщение; имена сравниваются без учёта регистра.
+            // «@имя» вызывает навык активной базы чата на это сообщение; имена сравниваются без учёта регистра.
+            val activeBaseId = state.value.chats.firstOrNull { it.id == chatId }?.activeBaseId
             val invoked = state.value.skills
-                .filter { it.enabled && text.contains("@${it.name}", ignoreCase = true) }
+                .filter { it.enabled && activeBaseId != null && it.baseId == activeBaseId && text.contains("@${it.name}", ignoreCase = true) }
                 .map { it.id }
             runner.send(chatId, full, attachments, invoked)
         }
@@ -546,12 +548,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .sumOf { it.facts.size }
     }
 
-    fun deleteMemoryBase(id: String) = store.update { s ->
-        s.copy(
-            memoryBases = s.memoryBases.filterNot { it.id == id },
-            projects = s.projects.map { p -> p.copy(memoryBaseIds = p.memoryBaseIds - id) },
-        )
-    }
+    fun deleteMemoryBase(id: String) = store.update { s -> deleteMemoryBaseAndRefs(s, id) }
 
     fun addFact(baseId: String, text: String) = store.update { s ->
         val fact = MemoryFact(text = text.trim(), fromAgent = false)

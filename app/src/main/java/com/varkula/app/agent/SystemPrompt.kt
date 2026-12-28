@@ -36,13 +36,14 @@ fun buildSystemPrompt(s: AppState, project: Project?, chat: Chat): String = buil
             appendLine(p.instructions)
         }
     }
-    val skills = s.skills.filter { it.enabled && (project == null || it.id in project.skillIds) }
+    // В промпт попадают только навыки активной базы чата; без активной базы навыков нет.
+    val skills = s.skills.filter { it.enabled && chat.activeBaseId != null && it.baseId == chat.activeBaseId }
     if (skills.isNotEmpty()) {
         appendLine()
         appendLine("Доступные навыки:")
         skills.forEach { appendLine("- ${it.name}: ${it.description}\n  ${it.instructions}") }
     }
-    // Навыки, вызванные через «@» в последнем сообщении пользователя, действуют на этот ход.
+    // Навыки, вызванные через «@» в последнем сообщении пользователя, действуют на этот ход (ищутся по всем навыкам).
     val invoked = (chat.messages.lastOrNull { it.role == Role.USER }?.skillIds).orEmpty()
         .mapNotNull { id -> s.skills.firstOrNull { it.id == id } }
     if (invoked.isNotEmpty()) {
@@ -50,16 +51,12 @@ fun buildSystemPrompt(s: AppState, project: Project?, chat: Chat): String = buil
         appendLine("Пользователь явно вызвал навыки для этого сообщения:")
         invoked.forEach { appendLine("- ${it.name}:\n  ${it.instructions}") }
     }
-    // Базы проекта подключаются внутри проекта; любые другие базы — только если выбраны для этого чата.
-    val bases = s.memoryBases.filter {
-        it.id in (project?.memoryBaseIds).orEmpty() || it.id in chat.contextBaseIds
-    }
-    if (bases.isNotEmpty()) {
+    // Память: только активная база чата (базы проекта автоматически не подмешиваются).
+    val activeBase = s.memoryBases.firstOrNull { it.id == chat.activeBaseId }
+    if (activeBase != null) {
         appendLine()
         appendLine("Память:")
-        bases.forEach { b ->
-            appendLine("[${b.name}]")
-            b.facts.takeLast(200).forEach { appendLine("- ${it.text}") }
-        }
+        appendLine("[${activeBase.name}]")
+        activeBase.facts.takeLast(200).forEach { appendLine("- ${it.text}") }
     }
 }.take(30_000)

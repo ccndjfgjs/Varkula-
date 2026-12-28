@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
@@ -352,10 +353,11 @@ fun ScreenScaffold(
     ) { pad ->
         Column(
             Modifier
-                .padding(pad)
-                .padding(horizontal = 16.dp)
                 .fillMaxSize()
+                .padding(pad)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
                 .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             content()
         }

@@ -8,7 +8,9 @@ import com.varkula.app.model.ToolCall
 /** Можно ли повторить ход: последний пузырь — прерванный или остановленный ответ ассистента. */
 fun canRetry(messages: List<ChatMessage>): Boolean {
     val last = messages.lastOrNull() ?: return false
-    return last.role == Role.ASSISTANT && last.status != AnswerStatus.COMPLETE
+    return last.role == Role.ASSISTANT &&
+        last.status != AnswerStatus.COMPLETE &&
+        last.status != AnswerStatus.ERROR
 }
 
 /**

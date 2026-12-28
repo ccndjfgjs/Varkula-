@@ -3,12 +3,16 @@
 package com.varkula.app.ui
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.documentfile.provider.DocumentFile
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,11 +36,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,9 +56,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import com.varkula.app.R
+import com.varkula.app.data.projectSkills
 import com.varkula.app.model.AppState
 import com.varkula.app.model.MemoryBase
 import com.varkula.app.model.MemoryType
@@ -67,6 +75,7 @@ fun MemoryScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     val base = state.memoryBases.firstOrNull { it.id == openId }
+    BackHandler(enabled = base != null) { openId = null }
 
     if (base == null) {
         ScreenScaffold(
@@ -123,21 +132,25 @@ fun MemoryScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null
             )
         }
     } else {
-        MemoryBaseDetail(vm, base, onBack = { openId = null }, onMenu = onMenu)
+        MemoryBaseDetail(vm, state, base, onBack = { openId = null }, onMenu = onMenu)
     }
 }
 
 @Composable
-private fun MemoryBaseDetail(vm: AppViewModel, base: MemoryBase, onBack: () -> Unit, onMenu: (() -> Unit)? = null) {
+private fun MemoryBaseDetail(vm: AppViewModel, state: AppState, base: MemoryBase, onBack: () -> Unit, onMenu: (() -> Unit)? = null) {
     var text by remember { mutableStateOf("") }
     var status by remember(base.id) { mutableStateOf<String?>(null) }
     var confirmConvert by remember(base.id) { mutableStateOf(false) }
+    var creatingSkill by remember(base.id) { mutableStateOf(false) }
+    var editingSkillId by remember(base.id) { mutableStateOf<String?>(null) }
+    val baseSkills = state.skills.filter { it.baseId == base.id }
     val other = if (base.type == MemoryType.SQLITE) MemoryType.PLAIN else MemoryType.SQLITE
     val otherLabel = stringResource(other.labelRes)
     val ctx = LocalContext.current
     ScreenScaffold(
         base.name,
         onMenu,
+        scroll = true,
         actions = {
             IconButton(onClick = {
                 vm.deleteMemoryBase(base.id)
@@ -156,15 +169,15 @@ private fun MemoryBaseDetail(vm: AppViewModel, base: MemoryBase, onBack: () -> U
                     modifier = Modifier.padding(start = 8.dp),
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { confirmConvert = true }) {
-                    Text(stringResource(R.string.memory_convert_to, otherLabel))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { confirmConvert = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.memory_convert_to, otherLabel), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 if (base.type == MemoryType.SQLITE) {
                     OutlinedButton(onClick = {
                         val n = vm.rebuildMemoryIndex()
                         status = ctx.getString(R.string.memory_index_rebuilt, n)
-                    }) { Text(stringResource(R.string.memory_rebuild_index)) }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.memory_rebuild_index), maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 }
             }
             status?.let {
@@ -191,8 +204,8 @@ private fun MemoryBaseDetail(vm: AppViewModel, base: MemoryBase, onBack: () -> U
                 text = stringResource(R.string.memory_no_facts_text),
             )
         } else {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(base.facts.reversed(), key = { it.id }) { f ->
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                base.facts.reversed().forEach { f ->
                     AppCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -211,6 +224,65 @@ private fun MemoryBaseDetail(vm: AppViewModel, base: MemoryBase, onBack: () -> U
                 }
             }
         }
+        // Навыки этой базы: агент видит их в чатах, где база активна.
+        Text(stringResource(R.string.nav_skills), style = MaterialTheme.typography.titleSmall)
+        if (baseSkills.isEmpty()) {
+            Text(
+                stringResource(R.string.skills_empty_text),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        baseSkills.forEach { s ->
+            AppCard(onClick = { editingSkillId = s.id }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(s.name, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            s.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = s.enabled, onCheckedChange = { vm.upsertSkill(s.copy(enabled = it)) })
+                }
+            }
+        }
+        OutlinedButton(onClick = { creatingSkill = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.skill_add))
+        }
+    }
+    if (creatingSkill) {
+        SkillEditor(
+            initial = Skill(name = "", description = "", instructions = "", baseId = base.id),
+            exists = false,
+            bases = listOf(base),
+            lockBase = true,
+            onSave = {
+                vm.upsertSkill(it)
+                creatingSkill = false
+            },
+            onDelete = {},
+            onDismiss = { creatingSkill = false },
+        )
+    }
+    editingSkillId?.let { sid ->
+        val s = state.skills.firstOrNull { it.id == sid } ?: return@let
+        SkillEditor(
+            initial = s,
+            exists = true,
+            bases = listOf(base),
+            lockBase = true,
+            onSave = {
+                vm.upsertSkill(it)
+                editingSkillId = null
+            },
+            onDelete = {
+                vm.deleteSkill(s.id)
+                editingSkillId = null
+            },
+            onDismiss = { editingSkillId = null },
+        )
     }
     if (confirmConvert) {
         AlertDialog(
@@ -236,12 +308,20 @@ private fun MemoryBaseDetail(vm: AppViewModel, base: MemoryBase, onBack: () -> U
 @Composable
 fun SkillsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null) {
     var editing by remember { mutableStateOf<Skill?>(null) }
+    var filterBaseId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Если отфильтрованная база исчезла — показываем все навыки.
+    val effectiveFilter = filterBaseId?.takeIf { id -> state.memoryBases.any { it.id == id } }
+    val defaultBaseId = state.settings.lastActiveBaseId?.takeIf { id -> state.memoryBases.any { it.id == id } }
+        ?: state.memoryBases.firstOrNull()?.id
+    fun newSkill() {
+        editing = Skill(name = "", description = "", instructions = "", baseId = defaultBaseId)
+    }
 
     ScreenScaffold(
         stringResource(R.string.nav_skills),
         onMenu,
         actions = {
-            IconButton(onClick = { editing = Skill(name = "", description = "", instructions = "") }) {
+            IconButton(onClick = { newSkill() }) {
                 Icon(Icons.Default.Add, contentDescription = stringResource(R.string.skills_create))
             }
         },
@@ -251,17 +331,43 @@ fun SkillsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (state.memoryBases.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = effectiveFilter == null,
+                    onClick = { filterBaseId = null },
+                    label = { Text(stringResource(R.string.filter_all)) },
+                )
+                state.memoryBases.forEach { b ->
+                    FilterChip(
+                        selected = effectiveFilter == b.id,
+                        onClick = { filterBaseId = b.id },
+                        label = { Text(b.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    )
+                }
+            }
+        }
+        val visible = state.skills.filter { effectiveFilter == null || it.baseId == effectiveFilter }
         if (state.skills.isEmpty()) {
             EmptyState(
                 icon = Icons.Default.Build,
                 title = stringResource(R.string.skills_empty_title),
                 text = stringResource(R.string.skills_empty_text),
                 actionLabel = stringResource(R.string.skills_create),
-                onAction = { editing = Skill(name = "", description = "", instructions = "") },
+                onAction = { newSkill() },
+            )
+        } else if (visible.isEmpty()) {
+            Text(
+                stringResource(R.string.skills_empty_title),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(state.skills, key = { it.id }) { s ->
+                items(visible, key = { it.id }) { s ->
                     AppCard(onClick = { editing = s }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -271,6 +377,13 @@ fun SkillsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                state.memoryBases.firstOrNull { it.id == s.baseId }?.let { b ->
+                                    Text(
+                                        stringResource(R.string.arg_base, b.name),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
                                 if (s.createdByAgent) {
                                     StatusChip(stringResource(R.string.skill_created_by_agent))
                                 }
@@ -287,6 +400,7 @@ fun SkillsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null
         SkillEditor(
             initial = s,
             exists = state.skills.any { it.id == s.id },
+            bases = state.memoryBases,
             onSave = {
                 vm.upsertSkill(it)
                 editing = null
@@ -304,6 +418,8 @@ fun SkillsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null
 private fun SkillEditor(
     initial: Skill,
     exists: Boolean,
+    bases: List<MemoryBase>,
+    lockBase: Boolean = false,
     onSave: (Skill) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
@@ -311,13 +427,17 @@ private fun SkillEditor(
     var name by remember { mutableStateOf(initial.name) }
     var description by remember { mutableStateOf(initial.description) }
     var instructions by remember { mutableStateOf(initial.instructions) }
+    var baseId by remember {
+        mutableStateOf(initial.baseId?.takeIf { id -> bases.any { it.id == id } } ?: bases.firstOrNull()?.id)
+    }
+    val compact = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(if (exists) R.string.skill_edit_title else R.string.skill_new_title)) },
         text = {
             Column(
-                Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                Modifier.heightIn(max = if (compact) 160.dp else 480.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.name_label)) }, singleLine = true)
@@ -328,13 +448,45 @@ private fun SkillEditor(
                     label = { Text(stringResource(R.string.skill_instructions_label)) },
                     modifier = Modifier.heightIn(min = 120.dp),
                 )
+                Text(stringResource(R.string.skill_base_label), style = MaterialTheme.typography.titleSmall)
+                if (bases.isEmpty()) {
+                    Text(
+                        stringResource(R.string.skill_base_none),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                } else {
+                    bases.forEach { b ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !lockBase) { baseId = b.id }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = baseId == b.id,
+                                enabled = !lockBase,
+                                onClick = { if (!lockBase) baseId = b.id },
+                            )
+                            Text(b.name)
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             TextButton(
-                enabled = name.isNotBlank() && instructions.isNotBlank(),
+                enabled = name.isNotBlank() && instructions.isNotBlank() && baseId != null,
                 onClick = {
-                    onSave(initial.copy(name = name.trim(), description = description.trim(), instructions = instructions.trim()))
+                    onSave(
+                        initial.copy(
+                            name = name.trim(),
+                            description = description.trim(),
+                            instructions = instructions.trim(),
+                            baseId = baseId,
+                        ),
+                    )
                 },
             ) { Text(stringResource(R.string.save)) }
         },
@@ -360,6 +512,7 @@ fun ProjectsScreen(
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     val project = state.projects.firstOrNull { it.id == openId }
+    BackHandler(enabled = project != null) { openId = null }
 
     if (project == null) {
         ScreenScaffold(
@@ -388,7 +541,7 @@ fun ProjectsScreen(
                         AppCard(onClick = { openId = p.id }) {
                             Text(p.name, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                stringResource(R.string.project_card_counts, p.memoryBaseIds.size, p.skillIds.size),
+                                stringResource(R.string.project_card_counts, p.memoryBaseIds.size, projectSkills(state, p).size),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -442,7 +595,6 @@ private fun ProjectEditor(
     val projectChats = state.chats.filter { it.projectId == project.id }.sortedByDescending { it.updatedAt }
     var instructions by remember(project.id) { mutableStateOf(project.instructions) }
     var bases by remember(project.id) { mutableStateOf(project.memoryBaseIds) }
-    var skills by remember(project.id) { mutableStateOf(project.skillIds) }
     val ctx = LocalContext.current
     var folder by remember(project.id) { mutableStateOf(project.folderUri) }
     var createBase by remember { mutableStateOf(false) }
@@ -513,27 +665,17 @@ private fun ProjectEditor(
             ) { on ->
                 val newBases = if (on) bases + b.id else bases - b.id
                 bases = newBases
-                vm.upsertProject(project.copy(memoryBaseIds = newBases, skillIds = skills))
+                vm.upsertProject(project.copy(memoryBaseIds = newBases))
             }
         }
         TextButton(onClick = onOpenMemory) { Text(stringResource(R.string.project_open_memory)) }
 
         Text(stringResource(R.string.nav_skills), style = MaterialTheme.typography.titleSmall)
         Text(
-            stringResource(R.string.project_marks_saved_hint),
+            stringResource(R.string.project_skills_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (state.skills.isEmpty()) {
-            Text(stringResource(R.string.project_skills_none), style = MaterialTheme.typography.bodySmall)
-        }
-        state.skills.forEach { s ->
-            CheckRow(s.name, s.id in skills) { on ->
-                val newSkills = if (on) skills + s.id else skills - s.id
-                skills = newSkills
-                vm.upsertProject(project.copy(memoryBaseIds = bases, skillIds = newSkills))
-            }
-        }
 
         Text(stringResource(R.string.project_chats_title), style = MaterialTheme.typography.titleSmall)
         if (projectChats.isEmpty()) {
@@ -541,7 +683,7 @@ private fun ProjectEditor(
         }
         projectChats.forEach { chat ->
             AppCard(onClick = { onPickChat(chat.id) }) {
-                Text(chat.title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                Text(chat.title.ifBlank { stringResource(R.string.new_chat) }, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                 Text(
                     stringResource(R.string.project_chat_messages, chat.messages.size),
                     style = MaterialTheme.typography.bodySmall,
@@ -568,7 +710,6 @@ private fun ProjectEditor(
                         folderUri = folder,
                         instructions = instructions,
                         memoryBaseIds = bases,
-                        skillIds = skills,
                     )
                 )
             }) { Text(stringResource(R.string.save)) }
@@ -587,7 +728,7 @@ private fun ProjectEditor(
                 if (projectId == project.id) {
                     val newBases = bases + base.id
                     bases = newBases
-                    vm.upsertProject(project.copy(memoryBaseIds = newBases, skillIds = skills))
+                    vm.upsertProject(project.copy(memoryBaseIds = newBases))
                 }
                 createBase = false
             },

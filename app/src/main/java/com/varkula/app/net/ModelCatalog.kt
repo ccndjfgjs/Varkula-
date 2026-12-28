@@ -49,9 +49,18 @@ suspend fun fetchModelCatalog(p: ProviderConfig, context: Context): ModelCatalog
     }
     catalogHttp.newCall(req.build()).execute().use { resp ->
         val text = resp.body?.string().orEmpty()
-        if (!resp.isSuccessful) throw LlmException(l10n.getString(R.string.models_load_http, resp.code, text.take(300)))
+        if (!resp.isSuccessful) throw LlmException(l10n.getString(R.string.models_load_http, resp.code, shortApiError(text, p.apiKey.trim())))
         parseModelCatalog(text, l10n.getString(R.string.models_bad_response))
     }
+}
+
+/** Короткое сообщение из JSON-ошибки API вместо сырого многострочного ответа; ключ маскируется. */
+internal fun shortApiError(text: String, apiKey: String = ""): String {
+    val flat = text.replace(Regex("\\s+"), " ").trim()
+    val msg = Regex("\"(?:message|detail|error_message|msg)\"\\s*:\\s*\"([^\"]{1,240})\"")
+        .find(flat)?.groupValues?.get(1) ?: flat
+    val masked = if (apiKey.length >= 4) msg.replace(apiKey, "***") else msg
+    return masked.take(180)
 }
 
 /** Только список id (совместимость со старыми вызовами). */

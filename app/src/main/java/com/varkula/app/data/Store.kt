@@ -53,12 +53,31 @@ class Store(private val db: VarkulaDatabase, private val legacyJson: File) {
 
     private fun load(): AppState {
         val rows = db.records().all()
-        if (rows.isEmpty()) return importLegacy()
-        return try {
-            hydrate(decode(rows))
+        val loaded = if (rows.isEmpty()) {
+            importLegacy()
+        } else {
+            try {
+                hydrate(decode(rows))
+            } catch (e: Exception) {
+                writable = false
+                AppState()
+            }
+        }
+        val migrated = migrateMemoryBases(loaded)
+        if (migrated != loaded && writable) persistState(migrated)
+        return migrated
+    }
+
+    /** Сохраняет состояние в БД при загрузке (например, после миграции старых данных). */
+    private fun persistState(s: AppState) {
+        try {
+            db.runInTransaction(Runnable {
+                db.records().replaceAll(toRows(s))
+                rewriteMemoryIndex(indexedFacts(s))
+            })
         } catch (e: Exception) {
-            writable = false
-            AppState()
+            // Индекс не записался — основные данные сохраняются, факты SQLITE-баз остаются в JSON.
+            runCatching { db.records().replaceAll(toRows(s, keepSqliteFacts = true)) }
         }
     }
 

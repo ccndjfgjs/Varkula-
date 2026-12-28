@@ -3,12 +3,17 @@
 package com.varkula.app.ui
 
 import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.LaunchedEffect
+import com.varkula.app.net.TermuxMcp
 import com.varkula.app.net.fetchModelCatalog
 import androidx.documentfile.provider.DocumentFile
 import android.Manifest
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings as AndroidSettings
@@ -56,7 +61,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
@@ -64,14 +72,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -243,6 +258,8 @@ private fun ProviderEditor(
         }
     }
 
+    val compact = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.fillMaxWidth(),
@@ -250,7 +267,7 @@ private fun ProviderEditor(
         title = { Text(stringResource(if (exists) R.string.provider_edit else R.string.provider_new)) },
         text = {
             Column(
-                Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                Modifier.heightIn(max = if (compact) 160.dp else 520.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 OutlinedTextField(
@@ -649,10 +666,16 @@ private fun openAppSettings(ctx: android.content.Context) {
 @Composable
 fun SettingsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = null) {
     val ctx = LocalContext.current
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     ScreenScaffold(stringResource(R.string.nav_settings), onMenu, scroll = true) {
-        GeneralFolderCard(vm, state)
-        ContextLimitCard(vm, state)
-        UpdateCard(vm)
+        TabRow(selectedTabIndex = tab) {
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.settings_tab_general)) })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.settings_tab_mcp)) })
+        }
+        if (tab == 0) {
+            GeneralFolderCard(vm, state)
+            ContextLimitCard(vm, state)
+            UpdateCard(vm)
         AppCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -727,6 +750,155 @@ fun SettingsScreen(vm: AppViewModel, state: AppState, onMenu: (() -> Unit)? = nu
                         Text(stringResource(lang.labelRes), style = MaterialTheme.typography.titleSmall)
                     }
                 }
+            }
+        }
+        } else {
+            TermuxMcpCard(vm, state)
+        }
+    }
+}
+
+/** Кастомный мост к MCP-серверу в Termux: инструменты агента termux_mcp_* без root. */
+// Одна готовая команда для «быстрой настройки» (вариант Б): ставит python и termux-mcp,
+// потом запускает сервер в фоне. Ноль разрешений и ноль правок termux.properties.
+private const val TERMUX_SETUP_CMD =
+    "pkg install -y python && pip install termux-mcp && nohup termux-native-mcp > ~/mcp.log 2>&1 &"
+@Composable
+private fun TermuxMcpCard(vm: AppViewModel, state: AppState) {
+    val ctx = LocalContext.current
+    val cfg = state.settings.termuxMcp
+    var url by remember(cfg.url) { mutableStateOf(cfg.url) }
+    var token by remember(cfg.token) { mutableStateOf(cfg.token) }
+    var showToken by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val termuxInstalled = remember { ctx.packageManager.getLaunchIntentForPackage("com.termux") != null }
+    var copiedMsg by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.termux_title), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.termux_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = cfg.enabled,
+                onCheckedChange = { on ->
+                    vm.updateSettings { it.copy(termuxMcp = it.termuxMcp.copy(enabled = on)) }
+                    status = null
+                },
+            )
+        }
+        if (cfg.enabled) {
+            OutlinedTextField(
+                value = url,
+                onValueChange = { v -> url = v; vm.updateSettings { it.copy(termuxMcp = it.termuxMcp.copy(url = v.trim())) } },
+                label = { Text(stringResource(R.string.termux_url)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = token,
+                onValueChange = { v -> token = v; vm.updateSettings { it.copy(termuxMcp = it.termuxMcp.copy(token = v.trim())) } },
+                label = { Text(stringResource(R.string.termux_token)) },
+                singleLine = true,
+                visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    TextButton(onClick = { showToken = !showToken }) {
+                        Text(stringResource(if (showToken) R.string.hide_key else R.string.show_key))
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                stringResource(R.string.termux_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = {
+                    checking = true
+                    status = ctx.getString(R.string.termux_checking)
+                    scope.launch(Dispatchers.IO) {
+                        val result = runCatching { TermuxMcp.listTools(cfg, ctx) }
+                        withContext(Dispatchers.Main) {
+                            checking = false
+                            status = result.fold(
+                                onSuccess = { ctx.getString(R.string.termux_ok, it.size) },
+                                onFailure = { it.message ?: ctx.getString(R.string.termux_unreachable) },
+                            )
+                        }
+                    }
+                },
+                enabled = !checking,
+            ) { Text(stringResource(if (checking) R.string.termux_checking else R.string.termux_check)) }
+            status?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text(stringResource(R.string.termux_setup_title), style = MaterialTheme.typography.titleMedium)
+        Text(
+            stringResource(R.string.termux_setup_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (termuxInstalled) {
+            OutlinedButton(
+                onClick = {
+                    clipboard.setText(AnnotatedString(TERMUX_SETUP_CMD))
+                    copiedMsg = ctx.getString(R.string.termux_copied)
+                    try {
+                        ctx.startActivity(
+                            ctx.packageManager.getLaunchIntentForPackage("com.termux")!!
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    } catch (_: Exception) {
+                        copiedMsg = ctx.getString(R.string.termux_not_installed)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.termux_copy_open)) }
+        } else {
+            Text(
+                stringResource(R.string.termux_not_installed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            OutlinedButton(
+                onClick = {
+                    try {
+                        ctx.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://f-droid.org/packages/com.termux/"))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    } catch (_: Exception) {
+                        copiedMsg = ctx.getString(R.string.termux_not_installed)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.termux_open_fdroid)) }
+        }
+        copiedMsg?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            SelectionContainer {
+                Text(
+                    TERMUX_SETUP_CMD,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    modifier = Modifier.padding(10.dp),
+                )
             }
         }
     }

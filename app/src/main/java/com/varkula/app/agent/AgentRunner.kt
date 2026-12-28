@@ -73,7 +73,7 @@ class AgentRunner(
         append(chatId, ChatMessage(role = Role.USER, text = text, attachments = attachments, skillIds = skillIds))
         store.update { s ->
             s.copy(chats = s.chats.map { c ->
-                if (c.id == chatId && c.title == "Новый чат") {
+                if (c.id == chatId && c.title.isBlank()) {
                     c.copy(title = text.lineSequence().firstOrNull().orEmpty().take(40).ifBlank { l10n.getString(R.string.chat_fallback_title) })
                 } else c
             })
@@ -176,7 +176,7 @@ class AgentRunner(
                 try {
                     for ((index, call) in reply.toolCalls.withIndex()) {
                         finished = index
-                        val result = runTool(call, s.settings.autonomy, project, s.settings.generalFolderUri, chat.contextBaseIds)
+                        val result = runTool(call, s.settings.autonomy, project, s.settings.generalFolderUri, chat.id, chat.activeBaseId)
                         append(chatId, result)
                         finished = index + 1
                     }
@@ -196,13 +196,15 @@ class AgentRunner(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // Ошибка до старта ответа (нет провайдера и т.п.): показываем только текст ошибки,
+            // без «ответ прерван» и без кнопки «Повторить».
             answer = null
             append(
                 chatId,
                 ChatMessage(
                     role = Role.ASSISTANT,
                     text = "",
-                    status = AnswerStatus.INTERRUPTED,
+                    status = AnswerStatus.ERROR,
                     errorText = e.message ?: unknownError(),
                 ),
             )
@@ -242,7 +244,8 @@ class AgentRunner(
         autonomy: AutonomyMode,
         project: Project?,
         generalFolder: String?,
-        chatBaseIds: List<String>,
+        chatId: String,
+        activeBaseId: String?,
     ): ChatMessage {
         fun result(text: String, error: Boolean = false) = ChatMessage(
             role = Role.TOOL,
@@ -266,7 +269,7 @@ class AgentRunner(
             if (!approved) return result(l10n.getString(R.string.tool_denied_by_user), error = true)
         }
 
-        val ctx = ToolContext(store, http, fsFor(project, generalFolder), project, openUrl, browser, chatBaseIds)
+        val ctx = ToolContext(store, http, fsFor(project, generalFolder), project, openUrl, browser, activeBaseId, chatId, appContext, store.state.value.settings)
         return try {
             result(tool.exec(parseJsonObject(call.arguments), ctx))
         } catch (e: CancellationException) {
