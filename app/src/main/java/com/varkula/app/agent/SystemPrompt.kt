@@ -23,6 +23,11 @@ fun buildSystemPrompt(s: AppState, project: Project?, chat: Chat): String = buil
             "Создавай навык (skill_create), когда одна и та же процедура повторяется."
     )
     appendLine(
+        "Если пользователь просит придумать или собрать тему оформления — придумай пять цветов (#RRGGBB) и вызови theme_propose " +
+            "(name, description, type: auto/dark/light, background, card, accent, text, muted); контраст текста на фоне — не ниже 4.5:1. " +
+            "theme_propose только показывает карточку с превью: тема не применяется, пока пользователь сам не нажмёт «Применить»."
+    )
+    appendLine(
         "Если пользователь просит открыть сайт, посмотреть страницу или что-то нажать — вызови browser_open, затем browser_read; " +
             "не отвечай по памяти. Для свежих сведений сначала вызови web_search, затем web_fetch нужной страницы."
     )

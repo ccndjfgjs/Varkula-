@@ -293,6 +293,20 @@ data class Settings(
     val termuxMcp: TermuxMcpConfig = TermuxMcpConfig(),
     /** Последняя выбранная пользователем база памяти — по умолчанию для новых чатов без проекта. */
     val lastActiveBaseId: String? = null,
+    /** Выбранная тема оформления. По умолчанию — чёрно-красная из макета. */
+    val theme: ThemeChoice = ThemeChoice.BLACK_RED,
+    /** Автоматически переключать: системная светлая → «Светлая», тёмная → выбранная тёмная. */
+    val followSystemTheme: Boolean = true,
+    /** Свои темы, собранные человеком или агентом (применены только после согласия). */
+    val customThemes: List<CustomTheme> = emptyList(),
+    /** Выбранная своя тема; null — выбрана встроенная [theme]. */
+    val activeCustomThemeId: String? = null,
+    /** Предложения тем от агента (карточки в чате с решением пользователя). */
+    val themeProposals: List<ThemeProposal> = emptyList(),
+    /** Подключения коннекторов (токены и адреса) — хранятся только в приватной базе приложения. */
+    val connectorLinks: List<ConnectorLink> = emptyList(),
+    /** Пользовательские коннекторы, добавленные кнопкой «+». */
+    val customConnectors: List<CustomConnector> = emptyList(),
 )
 
 /** Всё состояние приложения; хранится в одном JSON-файле в приватной папке приложения. */

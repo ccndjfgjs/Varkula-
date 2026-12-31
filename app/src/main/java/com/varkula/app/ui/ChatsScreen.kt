@@ -128,6 +128,7 @@ fun MoreScreen(onOpen: (Screen) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             listOf(
+                Screen.THEMES, Screen.CONNECTORS,
                 Screen.SKILLS, Screen.PROVIDERS, Screen.FILES,
                 Screen.BROWSER, Screen.PERMISSIONS, Screen.SETTINGS,
             ).forEach { s ->

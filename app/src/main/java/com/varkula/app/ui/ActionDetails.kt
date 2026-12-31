@@ -49,6 +49,11 @@ fun actionArgs(name: String, arguments: String): List<ActionArg> {
             str("description")?.let { ActionArg(ArgKey.DESCRIPTION, cut(it)) },
         )
 
+        "theme_propose" -> listOfNotNull(
+            str("name")?.let { ActionArg(ArgKey.NAME, cut(it)) },
+            str("description")?.let { ActionArg(ArgKey.DESCRIPTION, cut(it)) },
+        )
+
         "web_fetch", "open_url", "browser_open" -> listOfNotNull(str("url")?.let { ActionArg(ArgKey.URL, it) })
         "browser_click" -> listOfNotNull(str("selector")?.let { ActionArg(ArgKey.ELEMENT, it) })
         "browser_type" -> listOfNotNull(

@@ -269,7 +269,7 @@ class AgentRunner(
             if (!approved) return result(l10n.getString(R.string.tool_denied_by_user), error = true)
         }
 
-        val ctx = ToolContext(store, http, fsFor(project, generalFolder), project, openUrl, browser, activeBaseId, chatId, appContext, store.state.value.settings)
+        val ctx = ToolContext(store, http, fsFor(project, generalFolder), project, openUrl, browser, activeBaseId, chatId, appContext, store.state.value.settings, toolCallId = call.id)
         return try {
             result(tool.exec(parseJsonObject(call.arguments), ctx))
         } catch (e: CancellationException) {

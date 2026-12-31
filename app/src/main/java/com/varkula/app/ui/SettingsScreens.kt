@@ -110,8 +110,6 @@ import com.varkula.app.model.providerPresets
 import com.varkula.app.model.toProviderDraft
 import com.varkula.app.util.has
 
-private val SuccessColor = Color(0xFF2E7D32)
-
 // ---------- Провайдеры API ----------
 
 @Composable

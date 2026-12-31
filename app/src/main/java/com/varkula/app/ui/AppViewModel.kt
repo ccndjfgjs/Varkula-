@@ -26,6 +26,20 @@ import com.varkula.app.model.AppState
 import com.varkula.app.R
 import com.varkula.app.model.Attachment
 import com.varkula.app.model.Chat
+import com.varkula.app.model.ConnectorLink
+import com.varkula.app.model.CustomConnector
+import com.varkula.app.model.CustomTheme
+import com.varkula.app.model.ThemeChoice
+import com.varkula.app.model.applyThemeProposal
+import com.varkula.app.model.declineThemeProposal
+import com.varkula.app.model.deleteCustomTheme
+import com.varkula.app.model.removeThemeProposalsForChat
+import com.varkula.app.model.saveCustomTheme
+import com.varkula.app.model.selectBuiltInTheme
+import com.varkula.app.model.selectCustomTheme
+import com.varkula.app.model.toggleFollowSystemTheme
+import com.varkula.app.model.withConnectorLink
+import com.varkula.app.model.withoutConnectorLink
 import com.varkula.app.model.MemoryBase
 import com.varkula.app.model.MemoryFact
 import com.varkula.app.model.MemoryType
@@ -286,7 +300,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteChat(id: String) {
-        store.update { s -> s.copy(chats = s.chats.filterNot { it.id == id }) }
+        store.update { s ->
+            s.copy(
+                chats = s.chats.filterNot { it.id == id },
+                settings = removeThemeProposalsForChat(s.settings, id),
+            )
+        }
         if (currentChatId.value == id) currentChatId.value = null
     }
 
@@ -516,6 +535,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             settings = s.settings.copy(activeProviderId = providerId),
         )
     }
+
+    // ----- Коннекторы -----
+
+    /** Сохраняет токен и адрес коннектора только в приватной базе приложения. */
+    fun saveConnectorLink(link: ConnectorLink) = store.update { s ->
+        s.copy(settings = s.settings.copy(connectorLinks = withConnectorLink(s.settings.connectorLinks, link)))
+    }
+
+    /** Отключает коннектор: удаляет токен и адрес с устройства. */
+    fun disconnectConnector(id: String) = store.update { s ->
+        s.copy(settings = s.settings.copy(connectorLinks = withoutConnectorLink(s.settings.connectorLinks, id)))
+    }
+
+    fun addCustomConnector(connector: CustomConnector) = store.update { s ->
+        s.copy(settings = s.settings.copy(customConnectors = s.settings.customConnectors + connector))
+    }
+
+    // ----- Темы -----
+
+    /** Выбор встроенной темы применяется сразу и выключает следование системе. */
+    fun selectBuiltInTheme(choice: ThemeChoice) = updateSettings { selectBuiltInTheme(it, choice) }
+
+    /** Выбор своей темы применяется сразу. */
+    fun selectCustomTheme(id: String) = updateSettings { selectCustomTheme(it, id) }
+
+    /** Сохраняет свою тему (новую или изменённую) и сразу включает её. */
+    fun saveCustomTheme(theme: CustomTheme) = updateSettings { saveCustomTheme(it, theme) }
+
+    fun deleteCustomTheme(id: String) = updateSettings { deleteCustomTheme(it, id) }
+
+    fun toggleFollowSystemTheme(on: Boolean) = updateSettings { toggleFollowSystemTheme(it, on) }
+
+    /** «Применить» в карточке агента: тема сохраняется в «Мои темы» и сразу включается. */
+    fun applyThemeProposal(id: String) = updateSettings { applyThemeProposal(it, id) }
+
+    /** «Отклонить» в карточке агента: ничего не сохраняется. */
+    fun declineThemeProposal(id: String) = updateSettings { declineThemeProposal(it, id) }
 
     // ----- Память -----
 

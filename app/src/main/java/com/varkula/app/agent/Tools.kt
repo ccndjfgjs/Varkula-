@@ -8,6 +8,7 @@ import com.varkula.app.data.createSkillInActiveBase
 import com.varkula.app.data.memoryQueryWords
 import com.varkula.app.data.memorySearchReply
 import com.varkula.app.files.WorkspaceFs
+import com.varkula.app.model.CustomTheme
 import com.varkula.app.model.MemoryBase
 import com.varkula.app.model.MemoryFact
 import com.varkula.app.model.MemoryType
@@ -15,10 +16,16 @@ import com.varkula.app.model.PresetError
 import com.varkula.app.model.Project
 import com.varkula.app.model.Protocol
 import com.varkula.app.model.Skill
+import com.varkula.app.model.ThemeKind
+import com.varkula.app.model.ThemeProposal
 import com.varkula.app.model.UserPreset
 import com.varkula.app.model.Settings
+import com.varkula.app.model.addThemeProposal
 import com.varkula.app.model.buildUserPreset
+import com.varkula.app.model.contrastRatio
+import com.varkula.app.model.mixHex
 import com.varkula.app.model.newId
+import com.varkula.app.model.normalizeHexColor
 import com.varkula.app.model.providerPresetNames
 import com.varkula.app.model.removeUserPreset
 import com.varkula.app.model.validateUserPreset
@@ -59,6 +66,8 @@ class ToolContext(
     val chatId: String? = null,
     val context: android.content.Context,
     val settings: Settings = Settings(),
+    /** id текущего вызова инструмента (нужен предложению темы, чтобы карточка нашлась в ленте). */
+    val toolCallId: String? = null,
 )
 
 class Tool(
@@ -213,6 +222,63 @@ fun buildTools(): List<Tool> = listOf(
             next
         }
         "Навык «${created.name}» создан"
+    },
+
+    // ----- Темы -----
+    tool(
+        "theme_propose",
+        "Предложить пользователю тему оформления: показывает в чате карточку с превью и кнопками «Применить» / «Отклонить». " +
+            "Тема НЕ применяется и не сохраняется, пока пользователь сам не нажмёт «Применить». " +
+            "Пять цветов в формате #RRGGBB: background (фон), card (карточки), accent (акцент), text (основной текст), muted (приглушённый текст). " +
+            "Текст на фоне должен иметь контраст не ниже 4.5:1.",
+        Risk.READ,
+        schema(
+            Triple("name", "string", "Название темы, одно-два слова"),
+            Triple("description", "string", "Короткое описание темы (необязательно)"),
+            Triple("type", "string", "auto, dark или light; по умолчанию auto — по яркости фона"),
+            Triple("background", "string", "Цвет фона #RRGGBB"),
+            Triple("card", "string", "Цвет карточек #RRGGBB"),
+            Triple("accent", "string", "Цвет акцента #RRGGBB"),
+            Triple("text", "string", "Цвет основного текста #RRGGBB"),
+            Triple("muted", "string", "Цвет приглушённого текста #RRGGBB (необязательно)"),
+            required = listOf("name", "background", "card", "accent", "text"),
+        ),
+    ) { a, c ->
+        val name = a.str("name").trim()
+        require(name.isNotEmpty()) { "Пустое название темы" }
+        require(name.length <= 32) { "Название слишком длинное (до 32 символов)" }
+        fun color(key: String): String =
+            normalizeHexColor(a.str(key)) ?: throw IllegalArgumentException("Цвет «$key» должен быть в формате #RRGGBB")
+        val bg = color("background")
+        val card = color("card")
+        val accent = color("accent")
+        val text = color("text")
+        val muted = a.strOrNull("muted")?.takeIf { it.isNotBlank() }?.let { raw ->
+            normalizeHexColor(raw) ?: throw IllegalArgumentException("Цвет «muted» должен быть в формате #RRGGBB")
+        } ?: mixHex(text, bg, 0.38f)
+        val kind = when (a.strOrNull("type")?.trim()?.lowercase().orEmpty()) {
+            "", "auto" -> ThemeKind.AUTO
+            "dark" -> ThemeKind.DARK
+            "light" -> ThemeKind.LIGHT
+            else -> throw IllegalArgumentException("type должен быть auto, dark или light")
+        }
+        val chatId = c.chatId ?: throw IllegalStateException("Нет активного чата")
+        val callId = c.toolCallId ?: newId()
+        val theme = CustomTheme(
+            name = name,
+            description = a.strOrNull("description")?.trim().orEmpty(),
+            kind = kind,
+            background = bg,
+            card = card,
+            accent = accent,
+            text = text,
+            muted = muted,
+        )
+        val proposal = ThemeProposal(chatId = chatId, callId = callId, theme = theme)
+        c.store.update { s -> s.copy(settings = addThemeProposal(s.settings, proposal)) }
+        val cr = String.format(java.util.Locale.US, "%.1f", contrastRatio(text, bg))
+        "Предложение темы «$name» показано пользователю в чате (контраст текста $cr:1). " +
+            "Тема пока НЕ применена: пользователь сам нажмёт «Применить» или «Отклонить». Не вызывай инструмент повторно."
     },
 
     // ----- Браузер -----

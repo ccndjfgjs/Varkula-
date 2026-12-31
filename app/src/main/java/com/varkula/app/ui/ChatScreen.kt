@@ -544,6 +544,10 @@ fun ChatScreen(
                     Text(stringResource(R.string.how_can_i_help), style = MaterialTheme.typography.headlineMedium)
                 }
             } else {
+                // Предложения тем от агента ищем по вызову инструмента в этом чате.
+                val chatProposals = remember(state.settings.themeProposals, chat.id) {
+                    state.settings.themeProposals.filter { it.chatId == chat.id }.associateBy { it.callId }
+                }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -572,9 +576,25 @@ fun ChatScreen(
                                     canRetry = !busy && item.message.id == lastMessageId && item.message.status != AnswerStatus.COMPLETE,
                                     onRetry = { vm.retryAnswer() },
                                 )
-                                is FeedItem.Actions -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                is FeedItem.Actions -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     item.thinking?.let { ReasoningBlock(it) }
-                                    ActionsBlock(item.calls)
+                                    // theme_propose показывается карточкой с пререндером; остальные вызовы — общим блоком.
+                                    val cardCallIds = mutableSetOf<String>()
+                                    item.calls.forEach { entry ->
+                                        if (entry.call.name == "theme_propose" && entry.result?.isError != true) {
+                                            val proposal = chatProposals[entry.call.id]
+                                            if (proposal != null) {
+                                                cardCallIds += entry.call.id
+                                                ThemeProposalCard(
+                                                    proposal = proposal,
+                                                    onApply = { vm.applyThemeProposal(proposal.id) },
+                                                    onDecline = { vm.declineThemeProposal(proposal.id) },
+                                                )
+                                            }
+                                        }
+                                    }
+                                    val rest = item.calls.filterNot { it.call.id in cardCallIds }
+                                    if (rest.isNotEmpty()) ActionsBlock(rest)
                                 }
                             }
                         }
@@ -1227,6 +1247,7 @@ private fun toolTitle(name: String): String = when (name) {
     "memory_search" -> stringResource(R.string.tool_memory_search)
     "memory_add" -> stringResource(R.string.tool_memory_add)
     "skill_create" -> stringResource(R.string.tool_skill_create)
+    "theme_propose" -> stringResource(R.string.tool_theme_propose)
     "web_fetch" -> stringResource(R.string.tool_web_fetch)
     "web_search" -> stringResource(R.string.tool_web_search)
     "open_url" -> stringResource(R.string.tool_open_url)

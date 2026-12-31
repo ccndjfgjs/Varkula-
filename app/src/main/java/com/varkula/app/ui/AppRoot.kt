@@ -38,10 +38,12 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -82,6 +84,10 @@ enum class Screen(@StringRes val titleRes: Int) {
     MEMORY(R.string.nav_memory),
     MORE(R.string.nav_more),
     CHAT(R.string.nav_chat),
+    THEMES(R.string.nav_themes),
+    THEME_EDITOR(R.string.nav_themes),
+    CONNECTORS(R.string.nav_connectors),
+    CONNECTOR(R.string.nav_connector),
     SKILLS(R.string.nav_skills),
     PROVIDERS(R.string.nav_providers),
     FILES(R.string.nav_files),
@@ -96,7 +102,10 @@ private val TABS = listOf(Screen.CHATS, Screen.PROJECTS, Screen.MEMORY, Screen.M
 /** Куда ведёт кнопка «назад». */
 private fun parentOf(s: Screen): Screen = when (s) {
     Screen.CHAT -> Screen.CHATS
-    Screen.SKILLS, Screen.PROVIDERS, Screen.FILES, Screen.BROWSER, Screen.PERMISSIONS, Screen.SETTINGS -> Screen.MORE
+    Screen.CONNECTOR -> Screen.CONNECTORS
+    Screen.THEME_EDITOR -> Screen.THEMES
+    Screen.THEMES, Screen.CONNECTORS, Screen.SKILLS, Screen.PROVIDERS, Screen.FILES, Screen.BROWSER,
+    Screen.PERMISSIONS, Screen.SETTINGS -> Screen.MORE
     else -> Screen.CHATS
 }
 
@@ -105,6 +114,9 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
     val state by vm.state.collectAsState()
     val currentChatId by vm.currentChatId.collectAsState()
     var screen by rememberSaveable { mutableStateOf(Screen.CHATS) }
+    var openedConnectorId by rememberSaveable { mutableStateOf<String?>(null) }
+    /** Какая своя тема открыта в конструкторе; null — новая. */
+    var editingThemeId by rememberSaveable { mutableStateOf<String?>(null) }
     var newChatOpen by rememberSaveable { mutableStateOf(false) }
     // Браузер открыт из чата: кнопка «назад» возвращает в чат (черновик и вкладка сохраняются).
     var browserFromChat by rememberSaveable { mutableStateOf(false) }
@@ -299,6 +311,36 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                         go(Screen.BROWSER)
                     },
                 )
+                Screen.THEMES -> ThemesScreen(
+                    vm, state,
+                    onMenu = { go(Screen.MORE) },
+                    onNewTheme = {
+                        editingThemeId = null
+                        go(Screen.THEME_EDITOR)
+                    },
+                    onEditTheme = { id ->
+                        editingThemeId = id
+                        go(Screen.THEME_EDITOR)
+                    },
+                )
+                Screen.THEME_EDITOR -> ThemeEditorScreen(
+                    vm, state, editingThemeId,
+                    onDone = { go(Screen.THEMES) },
+                )
+                Screen.CONNECTORS -> ConnectorsScreen(
+                    vm, state,
+                    onMenu = { go(Screen.MORE) },
+                    onOpenConnector = { id ->
+                        openedConnectorId = id
+                        go(Screen.CONNECTOR)
+                    },
+                    onOpenProviders = { go(Screen.PROVIDERS) },
+                )
+                Screen.CONNECTOR -> ConnectorDetailScreen(
+                    vm, state, openedConnectorId.orEmpty(),
+                    onMenu = { go(Screen.CONNECTORS) },
+                    onOpenProviders = { go(Screen.PROVIDERS) },
+                )
                 Screen.SKILLS -> SkillsScreen(vm, state, onMenu = { go(Screen.MORE) })
                 Screen.PROVIDERS -> ProvidersScreen(vm, state, onMenu = { go(Screen.MORE) })
                 Screen.FILES -> FilesScreen(vm, onMenu = { go(Screen.MORE) })
@@ -321,6 +363,10 @@ internal fun screenIcon(s: Screen): ImageVector = when (s) {
     Screen.MEMORY -> Icons.Default.Storage
     Screen.MORE -> Icons.Default.MoreHoriz
     Screen.CHAT -> Icons.Default.Chat
+    Screen.THEMES -> Icons.Default.Palette
+    Screen.THEME_EDITOR -> Icons.Default.Palette
+    Screen.CONNECTORS -> Icons.Default.Extension
+    Screen.CONNECTOR -> Icons.Default.Extension
     Screen.SKILLS -> Icons.Default.Build
     Screen.PROVIDERS -> Icons.Default.Hub
     Screen.FILES -> Icons.Default.InsertDriveFile
